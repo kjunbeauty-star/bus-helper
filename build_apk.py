@@ -17,6 +17,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent
 APK_DIR = ROOT / "build" / "apk"
+# flet은 결과 폴더를 통째로 지웠다 만든다. build/apk가 탐색기에 열려 있으면 실패하므로 따로 받는다.
+STAGING_DIR = ROOT / "build" / "apk_new"
 LOCK_FILE = "flutter_pubspec.lock"
 
 
@@ -101,6 +103,22 @@ def add_build_number(apk_path):
     return apk_path.replace(apk_path.with_name(f"{apk_path.stem}_b{number}.apk"))
 
 
+def publish(apk_path, apk_dir, previous):
+    """완성된 APK를 apk_dir에 넣고 그 안의 옛 APK는 previous로 옮긴다."""
+    apk_dir.mkdir(parents=True, exist_ok=True)
+    for old in apk_dir.glob("*.apk"):
+        previous.mkdir(parents=True, exist_ok=True)
+        try:
+            kept = previous / f"{old.stem}_{int(old.stat().st_mtime)}.apk"
+            if not kept.exists():
+                shutil.copy2(old, kept)
+            old.unlink()
+        except OSError:
+            # 폰으로 복사 중인 파일은 그대로 둔다. 이름의 빌드 번호로 구분할 수 있다.
+            print(f"사용 중이라 옮기지 못한 옛 APK: {old.name}")
+    return Path(shutil.move(apk_path, apk_dir / apk_path.name))
+
+
 def report(apk_path):
     problems = check_apk(apk_path)
     print(f"\n검사: {apk_path} ({apk_path.stat().st_size / 1e6:.0f}MB)")
@@ -134,14 +152,6 @@ def main():
     (ROOT / "build" / "flutter").mkdir(exist_ok=True)
     shutil.copyfile(ROOT / LOCK_FILE, ROOT / "build" / "flutter" / "pubspec.lock")
 
-    # 이전 APK는 덮어쓰이지 않게 따로 보관한다.
-    previous = ROOT / "build" / "previous_apk"
-    for old in APK_DIR.glob("*.apk"):
-        previous.mkdir(parents=True, exist_ok=True)
-        kept = previous / f"{old.stem}_{int(old.stat().st_mtime)}.apk"
-        if not kept.exists():
-            shutil.copy2(old, kept)
-        old.unlink()
     # 이전 포장 결과가 남아 있으면 실패했을 때 옛 앱이 그대로 들어간다.
     shutil.rmtree(ROOT / "build" / "python-app", ignore_errors=True)
     (ROOT / "build" / ".hash" / "package").unlink(missing_ok=True)
@@ -149,15 +159,16 @@ def main():
     local_python = ROOT / "build_env" / "Scripts" / "python.exe"
     python = local_python if local_python.exists() else Path(sys.executable)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    result = subprocess.run([str(python), "-m", "flet_cli.cli", "build", "apk", "--yes", *sys.argv[1:]], cwd=ROOT, env=env)
+    result = subprocess.run([str(python), "-m", "flet_cli.cli", "build", "apk", "--yes", "--output", str(STAGING_DIR), *sys.argv[1:]], cwd=ROOT, env=env)
     if result.returncode:
         print("\n[실패] 빌드가 완료되지 않았습니다.")
         return result.returncode
-    built = sorted(APK_DIR.glob("*.apk"))
+    built = sorted(STAGING_DIR.glob("*.apk"))
     if not built:
         print("\n[실패] APK 파일이 만들어지지 않았습니다.")
         return 1
-    return max(report(add_build_number(path)) for path in built)
+    previous = ROOT / "build" / "previous_apk"
+    return max(report(publish(add_build_number(path), APK_DIR, previous)) for path in built)
 
 
 if __name__ == "__main__":

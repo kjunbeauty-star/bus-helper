@@ -37,6 +37,9 @@ python build_apk.py
 - 코드: 읽기는 `DeviceCalendarReader.kt`, 날짜 계산은 `device_calendar.py`.
 - 웹에서 가짜 폰 캘린더로 거절·허용·선택·달 이동을 확인. **실제 폰의 구글 일정으로는 아직 확인 못 함.**
 - 4단계에서 만들 "버스근무" 캘린더는 여기서 꺼야 근무가 두 번 보이지 않음.
+- 첫 빌드 실패: `build/apk` 폴더가 다른 프로그램에서 사용 중(WinError 32)이라 flet이 폴더를 지우지 못함. 탐색기로 추정하며 확정은 아님.
+  - `build_apk.py`가 결과를 `build/apk_new`로 받은 뒤 `build/apk`에 넣도록 변경. 사용 중인 옛 APK는 그대로 둠.
+- APK `BusCalendar_MJSE_V2_b26.apk` 검사 통과(00:25).
 
 ## 2026-12-23 · 달력 칸에 일정 제목 표시 (빌드 25)
 
