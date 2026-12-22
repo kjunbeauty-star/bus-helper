@@ -1,4 +1,4 @@
-"""사용자가 지정한 입사일 기준 연차 규칙 (개근 여부 별도 판정 없음)."""
+"""사용자가 지정한 입사일 기준 연차 및 호봉 계산."""
 import calendar
 from datetime import date, datetime
 

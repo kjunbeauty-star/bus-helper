@@ -17,3 +17,9 @@ pubspec.lock
 *.egg-info/
 .flutter-plugins-dependencies
 *.txt
+
+# 로컬 전용 (저장소에 올리지 않음)
+.preview_runtime/
+.flet/
+build_verbose.log
+main_6시까지backup.py

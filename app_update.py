@@ -10,12 +10,15 @@ from urllib.request import Request, urlopen
 
 REPOSITORY = "kjunbeauty-star/bus-helper"
 LATEST_RELEASE_API = f"https://api.github.com/repos/{REPOSITORY}/releases/latest"
+IGNORED_VERSION_KEY = "buscalendar_ignored_update_version"
 
 
 def version_parts(value):
-    if not isinstance(value, str) or not re.fullmatch(r"v?\d+(?:\.\d+)*", value.strip()):
+    # 기존 배포 태그 BusValendar-v1.1.1과 일반 v1.1.1을 모두 지원한다.
+    match = re.fullmatch(r"(?:[A-Za-z][A-Za-z0-9_-]*-)?v?(\d+(?:\.\d+)*)", value.strip()) if isinstance(value, str) else None
+    if match is None:
         raise ValueError("Unsupported version")
-    return tuple(int(part) for part in value.strip().removeprefix("v").split("."))
+    return tuple(int(part) for part in match.group(1).split("."))
 
 
 def compare_versions(current_version, latest_version):
@@ -48,7 +51,7 @@ class Release:
 
     @property
     def download_url(self):
-        return self.apk_url or self.page_url
+        return self.apk_url
 
 
 def github_release_url(value):
@@ -69,8 +72,10 @@ def parse_release(payload):
     for asset in payload.get("assets", []) or []:
         if isinstance(asset, dict) and str(asset.get("name", "")).lower().endswith(".apk"):
             apk_url = github_release_url(asset.get("browser_download_url"))
-            if apk_url:
+            if (apk_url and urlparse(apk_url).path.startswith(f"/{REPOSITORY}/releases/download/")
+                    and urlparse(apk_url).path.lower().endswith(".apk")):
                 break
+            apk_url = ""
     if not (apk_url or page_url):
         return None
     return Release(tag, str(payload.get("name") or tag)[:200],
@@ -96,20 +101,23 @@ def fetch_latest_release():
 
 async def open_update_url(launcher, release):
     import flet as ft
+    if not release.apk_url:
+        raise ValueError("APK download is unavailable")
     await launcher.launch_url(release.download_url, mode=ft.LaunchMode.EXTERNAL_APPLICATION)
 
 
 def show_update_dialog(page, launcher, release):
     import flet as ft
 
-    def later(e):
+    async def later(e):
+        await page.shared_preferences.set(IGNORED_VERSION_KEY, release.tag_name)
         page.pop_dialog()
 
     async def update(e):
         try:
             await open_update_url(launcher, release)
         except Exception:
-            return  # 실행 불가 시 팝업을 남겨 나중에 닫거나 재시도할 수 있다.
+            return
         page.pop_dialog()
 
     dialog = ft.AlertDialog(
@@ -122,19 +130,46 @@ def show_update_dialog(page, launcher, release):
             ft.Text(release.body, size=12),
         ], tight=True, spacing=8),
         scrollable=True,
-        actions=[ft.TextButton("나중에", on_click=later),
-                 ft.ElevatedButton("업데이트", bgcolor="#2563EB", color="white", on_click=update)],
+        actions=[ft.TextButton("그냥 사용", on_click=later),
+                 ft.ElevatedButton("업데이트", bgcolor="#2563EB", color="white", on_click=update,
+                                   disabled=not bool(release.apk_url))],
     )
     page.show_dialog(dialog)
 
 
-async def check_for_update(page, launcher):
+def show_update_message(page, message):
+    import flet as ft
+    page.show_dialog(ft.AlertDialog(
+        title=ft.Text("업데이트 확인"), content=ft.Text(message),
+        actions=[ft.TextButton("확인", on_click=lambda e: page.pop_dialog())],
+    ))
+
+
+async def check_for_update(page, launcher, manual=False):
     try:
         current = get_current_app_version()
         if current is None:
+            if manual:
+                show_update_message(page, "현재 버전을 확인할 수 없습니다.")
             return
         release = await asyncio.wait_for(asyncio.to_thread(fetch_latest_release), timeout=8)
-        if release and compare_versions(current, release.tag_name) > 0:
+        if release is None:
+            if manual:
+                show_update_message(page, "업데이트 정보를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.")
+            return
+        if compare_versions(current, release.tag_name) > 0:
+            if not manual:
+                ignored = await page.shared_preferences.get(IGNORED_VERSION_KEY)
+                if isinstance(ignored, str):
+                    try:
+                        if compare_versions(ignored, release.tag_name) == 0:
+                            return
+                    except ValueError:
+                        pass
             show_update_dialog(page, launcher, release)
+        elif manual:
+            show_update_message(page, f"현재 최신 버전을 사용 중입니다.\n현재 버전: {current}")
     except Exception:
+        if manual:
+            show_update_message(page, "업데이트 정보를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.")
         return

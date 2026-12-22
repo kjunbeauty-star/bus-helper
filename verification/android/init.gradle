@@ -1,0 +1,9 @@
+// Opt-in native regression tests; does not change the production plugin build.
+gradle.afterProject { project ->
+    if (project.name == 'work_alarm') {
+        project.android.testOptions.unitTests.includeAndroidResources = true
+        project.android.sourceSets.test.java.srcDir(new File(gradle.startParameter.projectProperties['regressionRoot'], 'verification/android/src'))
+        project.dependencies.add('testImplementation', 'junit:junit:4.13.2')
+        project.dependencies.add('testImplementation', 'org.robolectric:robolectric:4.14.1')
+    }
+}

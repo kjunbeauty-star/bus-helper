@@ -18,6 +18,19 @@ class CompanyRouteScheduleTests(unittest.TestCase):
             {"76", "77", "75", "12", "78", "급행97", "30"},
         )
 
+    def test_route_77_weekday_morning_departures(self):
+        fifth = lookup_schedule("77", SERVICE_WEEKDAY, "오전", 5)
+        sixth = lookup_schedule("77", SERVICE_WEEKDAY, "오전", 6)
+        self.assertEqual((fifth["time"], fifth["departure"]), ("05:15", "계양역"))
+        self.assertEqual((sixth["time"], sixth["departure"]), ("05:35", "계양역"))
+
+    def test_route_77_weekend_morning_departures(self):
+        for service in (SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY):
+            fourth = lookup_schedule("77", service, "오전", 4)
+            fifth = lookup_schedule("77", service, "오전", 5)
+            self.assertEqual((fourth["time"], fourth["departure"]), ("05:15", "계양역"))
+            self.assertEqual((fifth["time"], fifth["departure"]), ("05:40", "계양역"))
+
     def test_reduced_service_is_deferred(self):
         for services in ROUTE_SCHEDULES.values():
             self.assertNotIn("weekday_reduced", services)
@@ -56,3 +69,13 @@ class CompanyRouteScheduleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DepartureLabelTests(unittest.TestCase):
+    def test_luwon_departure_labels_are_text(self):
+        from route_schedule import ROUTE_SCHEDULES
+        import json
+        schedule_text = json.dumps(ROUTE_SCHEDULES, ensure_ascii=False)
+        self.assertNotIn("루원↓", schedule_text)
+        self.assertNotIn("루원↑", schedule_text)
+        self.assertIn("루원하", schedule_text)
+        self.assertIn("루원상", schedule_text)

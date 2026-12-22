@@ -232,13 +232,13 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
 
         for (alarm in desired) {
             val oldAlarm = existing[alarm.alarmId]
-            if (oldAlarm != null && sameReservation(oldAlarm, alarm)) {
-                unchanged += 1
-                persisted.add(alarm)
-                continue
-            }
+            // SharedPreferences is not proof that AlarmManager still has the alarm.
+            // Re-arm the same PendingIntent as well (idempotent replacement), e.g.
+            // after exact-alarm access was revoked and subsequently restored.
             if (scheduler.schedule(alarm)) {
-                if (oldAlarm == null) scheduled += 1 else updated += 1
+                if (oldAlarm == null) scheduled += 1
+                else if (sameReservation(oldAlarm, alarm)) unchanged += 1
+                else updated += 1
                 persisted.add(alarm)
             } else {
                 failures.add("${alarm.alarmId}:exact_alarm_permission_missing")
