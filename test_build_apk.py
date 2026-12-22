@@ -2,7 +2,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from build_apk import clear_moved_cache
+from build_apk import add_build_number, clear_moved_cache, load_config
 
 
 class MovedProjectTests(unittest.TestCase):
@@ -39,6 +39,15 @@ class MovedProjectTests(unittest.TestCase):
             self.assertFalse((build / ".project_path").exists())
             self.assertTrue(clear_moved_cache(build, "A"))
             self.assertFalse(locked.exists())
+
+    def test_apk_name_shows_build_number(self):
+        with tempfile.TemporaryDirectory() as folder:
+            apk = Path(folder) / "Bus_V2.apk"
+            apk.write_text("x")
+            renamed = add_build_number(apk)
+            self.assertEqual(renamed.name, f"Bus_V2_b{load_config()['tool']['flet']['build_number']}.apk")
+            self.assertTrue(renamed.exists())
+            self.assertFalse(apk.exists())
 
     def test_flutter_lock_matches_pinned_jni_and_has_no_local_path(self):
         lock = Path("flutter_pubspec.lock").read_text(encoding="utf-8")

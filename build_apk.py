@@ -95,6 +95,12 @@ def clear_moved_cache(build_dir, location):
     return True
 
 
+def add_build_number(apk_path):
+    """파일 이름에 빌드 번호를 붙인다. 이름이 같으면 폰에서 옛 파일을 설치하기 쉽다."""
+    number = load_config()["tool"]["flet"]["build_number"]
+    return apk_path.replace(apk_path.with_name(f"{apk_path.stem}_b{number}.apk"))
+
+
 def report(apk_path):
     problems = check_apk(apk_path)
     print(f"\n검사: {apk_path} ({apk_path.stat().st_size / 1e6:.0f}MB)")
@@ -151,7 +157,7 @@ def main():
     if not built:
         print("\n[실패] APK 파일이 만들어지지 않았습니다.")
         return 1
-    return max(report(path) for path in built)
+    return max(report(add_build_number(path)) for path in built)
 
 
 if __name__ == "__main__":
