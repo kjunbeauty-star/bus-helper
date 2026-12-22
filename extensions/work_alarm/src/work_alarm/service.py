@@ -52,6 +52,10 @@ class WorkAlarmService(ft.Service):
             "read_device_calendar", {"begin": begin, "end": end}, timeout=30,
         )
 
+    async def request_calendar_sync(self) -> dict[str, Any]:
+        """휴대폰에 구글 캘린더 동기화를 요청한다. 끝날 때까지 기다리지는 않는다."""
+        return await self._invoke_method("request_calendar_sync", timeout=30)
+
     async def read_work_calendar(self) -> dict[str, Any]:
         """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
         return await self._invoke_method("read_work_calendar", timeout=30)

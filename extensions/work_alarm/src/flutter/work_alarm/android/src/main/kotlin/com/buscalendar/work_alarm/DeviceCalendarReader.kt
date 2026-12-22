@@ -1,11 +1,34 @@
 package com.buscalendar.work_alarm
 
+import android.accounts.Account
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.os.Bundle
 import android.provider.CalendarContract
 
 /** 휴대폰 캘린더(구글 일정 포함)를 읽기만 한다. 쓰는 기능은 WorkCalendarWriter에만 둔다. */
 internal class DeviceCalendarReader(private val context: Context) {
+    /**
+     * 휴대폰 설정의 "지금 동기화"와 같은 요청을 구글 캘린더에 보낸다.
+     * 새로 만든 캘린더는 하루 한 번 받는 목록에 들어 있어, 요청하지 않으면 다음 날까지 안 보일 수 있다.
+     */
+    fun requestGoogleSync(): Int {
+        val accounts = calendars()
+            .filter { it["account_type"] == "com.google" }
+            .map { it["account"] as String }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val extras = Bundle().apply {
+            putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+            putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+        }
+        accounts.forEach {
+            ContentResolver.requestSync(Account(it, "com.google"), CalendarContract.AUTHORITY, extras)
+        }
+        return accounts.size
+    }
+
     fun calendars(): List<Map<String, Any>> {
         val projection = arrayOf(
             CalendarContract.Calendars._ID,

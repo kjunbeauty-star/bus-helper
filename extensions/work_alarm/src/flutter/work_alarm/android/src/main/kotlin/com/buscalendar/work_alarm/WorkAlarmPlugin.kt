@@ -85,6 +85,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                     requestCalendarPermission(call.argument<Boolean>("write") == true, result)
                 "openAppSettings" -> result.success(openAppSettings())
                 "readDeviceCalendar" -> readDeviceCalendar(call, result)
+                "requestCalendarSync" -> requestCalendarSync(result)
                 "readWorkCalendar" -> readWorkCalendar(result)
                 "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()
@@ -241,6 +242,14 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "events" to reader.events(begin, end),
             )
         }
+    }
+
+    private fun requestCalendarSync(result: MethodChannel.Result) {
+        if (!calendarGranted()) {
+            result.success(mapOf("accounts" to 0))
+            return
+        }
+        runInBackground(result) { mapOf("accounts" to DeviceCalendarReader(context).requestGoogleSync()) }
     }
 
     private fun readWorkCalendar(result: MethodChannel.Result) {

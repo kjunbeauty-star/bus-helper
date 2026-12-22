@@ -267,7 +267,7 @@ async def main(page: ft.Page):
     # view: 설정 메뉴에서 보여줄 화면(""=기본, "confirm"=처음 내보내기 확인, "delete"=지우기 확인)
     work_export_state = {
         "view": "", "message": "", "error": False, "calendar": None, "count": 0, "waiting": 0,
-        "synced_at": "", "running": False, "again": None,
+        "synced_at": "", "running": False, "again": None, "preparing": False,
     }
     saved_alarm_settings = await page.shared_preferences.get(STORAGE_ALARM_SETTINGS_KEY)
     saved_online_holidays = await page.shared_preferences.get(STORAGE_HOLIDAYS_KEY)
@@ -1938,6 +1938,18 @@ async def main(page: ft.Page):
             return result
         return None
 
+    async def wait_for_work_calendar():
+        """새로 만든 캘린더가 휴대폰에 아직 없으면 동기화를 요청하고 최대 1분 기다린다."""
+        if ((await alarm_service.read_work_calendar()) or {}).get("calendar"):
+            return
+        show_work_export("구글과 캘린더 목록을 맞추는 중입니다. 1분까지 걸릴 수 있습니다.", False)
+        if not (await alarm_service.request_calendar_sync()).get("accounts"):
+            return
+        for _ in range(30):
+            await asyncio.sleep(2)
+            if ((await alarm_service.read_work_calendar()) or {}).get("calendar"):
+                return
+
     def current_work_plan(existing):
         first, last = export_window(datetime.now(KST).date())
         entries = build_entries(first, last, get_effective_day_info, departure_for)
@@ -1987,11 +1999,15 @@ async def main(page: ft.Page):
 
     async def prepare_work_export(e=None):
         """처음 내보내기 전에 권한과 캘린더를 확인하고 몇 건을 넣는지 보여준다."""
+        if work_export_state["preparing"]:
+            return
+        work_export_state["preparing"] = True
         try:
             permission = await alarm_service.request_calendar_permission(write=True)
             if permission.get("granted") is not True:
                 show_work_export("캘린더 권한을 허용해야 내보낼 수 있습니다.", True, "")
                 return
+            await wait_for_work_calendar()
             result = await read_work_calendar()
             if result is None:
                 return
@@ -2007,6 +2023,8 @@ async def main(page: ft.Page):
         except Exception as exc:
             print(f"[WorkExport] prepare failed: {type(exc).__name__}", flush=True)
             show_work_export("캘린더를 확인하지 못했습니다. 다시 시도해 주세요.", True, "")
+        finally:
+            work_export_state["preparing"] = False
 
     async def start_work_export(e=None):
         if not work_export_state["calendar"]:
@@ -2081,7 +2099,7 @@ async def main(page: ft.Page):
                 "1. PC나 휴대폰 인터넷에서 calendar.google.com을 PC 화면으로 엽니다.\n"
                 "2. 왼쪽 '다른 캘린더' 옆 + → 새 캘린더 만들기를 누릅니다.\n"
                 f"3. 이름을 {CALENDAR_NAME}(띄어쓰기 없이)로 만듭니다.\n"
-                "4. 휴대폰 구글 캘린더 앱을 한 번 열어 새로고침한 뒤 다시 눌러 주세요.", size=12, color="#374151")]
+                "4. 이미 만들었다면 휴대폰 설정 → 계정 관리 → 구글 계정 → 계정 동기화 → 지금 동기화를 누른 뒤 다시 눌러 주세요.", size=12, color="#374151")]
         if not work_export_settings["enabled"]:
             return controls + [
                 ft.Text(f"근무와 첫탕 시간을 구글 '{CALENDAR_NAME}' 캘린더에 자동으로 넣습니다.", size=13, color="black"),

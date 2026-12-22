@@ -114,6 +114,7 @@ class NativeContractTests(unittest.TestCase):
                              ("open_app_settings", "openAppSettings"),
                              ("read_device_calendar", "readDeviceCalendar"),
                              ("read_work_calendar", "readWorkCalendar"),
+                             ("request_calendar_sync", "requestCalendarSync"),
                              ("write_work_calendar", "writeWorkCalendar")):
             self.assertIn(f'"{snake}"', python)
             self.assertIn(f'case "{snake}"', dart)
