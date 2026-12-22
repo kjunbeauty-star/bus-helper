@@ -7,7 +7,8 @@ from typing import Any, Mapping
 SCHEMA_VERSION = 1
 MORNING_SHIFT = "morning"
 AFTERNOON_SHIFT = "afternoon"
-VALID_SHIFTS = {MORNING_SHIFT, AFTERNOON_SHIFT}
+EVENT_SHIFT = "event"  # 근무가 아닌 개인 일정 알람
+VALID_SHIFTS = {MORNING_SHIFT, AFTERNOON_SHIFT, EVENT_SHIFT}
 
 
 def _validate_time(value: str) -> str:

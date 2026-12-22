@@ -7,7 +7,7 @@ import os
 import calendar
 import asyncio
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import flet as ft
 import json
 from annual_leave import calculate_annual_leave, calculate_pay_grade, parse_join_date
@@ -32,7 +32,11 @@ from route_schedule import (
     service_for_date,
 )
 
-from alarm_logic import build_desired_alarms, is_expired_date_alarm
+from event_utils import (
+    ALARM_LABELS, NO_ALARM, REPEAT_LABELS, delete_occurrence, describe_event, edit_event,
+    events_on, make_event, normalize_events,
+)
+from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm
 from alarm_models import AlarmSettings, SCHEMA_VERSION
 
 try:
@@ -95,6 +99,7 @@ STORAGE_HOLIDAYS_KEY = "bus_helper_online_holidays"
 STORAGE_HOLIDAY_CHECK_MONTH_KEY = "bus_helper_holiday_check_month"
 STORAGE_ROUTES_KEY = "bus_helper_routes"
 STORAGE_JOIN_DATE_KEY = "bus_helper_join_date"
+STORAGE_EVENTS_KEY = "bus_helper_events"
 STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
@@ -239,6 +244,8 @@ async def main(page: ft.Page):
 
     saved_memos = await page.shared_preferences.get(STORAGE_MEMO_KEY)
     DATE_MEMOS = safe_json_load(saved_memos, dict, {})
+    EVENT_LIST = normalize_events(
+        safe_json_load(await page.shared_preferences.get(STORAGE_EVENTS_KEY), list, []))
     saved_alarm_settings = await page.shared_preferences.get(STORAGE_ALARM_SETTINGS_KEY)
     saved_online_holidays = await page.shared_preferences.get(STORAGE_HOLIDAYS_KEY)
     saved_holiday_check_month = await page.shared_preferences.get(
@@ -294,6 +301,9 @@ async def main(page: ft.Page):
         await page.shared_preferences.set(STORAGE_EMERGENCY_KEY, json.dumps(EMERGENCY_LIST, ensure_ascii=False))
         await page.shared_preferences.set(STORAGE_PATTERN_KEY, json.dumps(pattern_state, ensure_ascii=False))
         await page.shared_preferences.set(STORAGE_MEMO_KEY, json.dumps(DATE_MEMOS, ensure_ascii=False))
+
+    async def save_events():
+        await page.shared_preferences.set(STORAGE_EVENTS_KEY, json.dumps(EVENT_LIST, ensure_ascii=False))
 
     async def save_routes():
         await page.shared_preferences.set(STORAGE_ROUTES_KEY, json.dumps(routes_state, ensure_ascii=False))
@@ -766,6 +776,10 @@ async def main(page: ft.Page):
                 timezone=KST,
                 now=now,
                 days=90,
+            )
+            alarms = add_event_alarms(
+                alarms, EVENT_LIST, start_date=now.date(),
+                settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=now,
             )
             snapshot = {
                 "schema_version": SCHEMA_VERSION,
@@ -1514,6 +1528,7 @@ async def main(page: ft.Page):
             "emergency": EMERGENCY_LIST,
             "alarm_settings": alarm_settings_state,
             "join_date": join_date_state["value"],
+            "events": EVENT_LIST,
         })
 
     def apply_backup_data(data):
@@ -1528,6 +1543,7 @@ async def main(page: ft.Page):
             target.update(data[name])
         PHONEBOOK_LIST[:] = data["phonebook"]
         EMERGENCY_LIST[:] = data["emergency"]
+        EVENT_LIST[:] = data["events"]
         join_date_state["value"] = data["join_date"]
         join_date_message.value = ""
 
@@ -1535,6 +1551,7 @@ async def main(page: ft.Page):
         await save_all_to_client_storage()
         await save_routes()
         await save_alarm_settings()
+        await save_events()
         if join_date_state["value"]:
             await page.shared_preferences.set(STORAGE_JOIN_DATE_KEY, join_date_state["value"])
         else:
@@ -1569,8 +1586,8 @@ async def main(page: ft.Page):
             )
             if not files:
                 return
-            data, created_at = parse_backup(files[0].bytes)
             before = collect_backup_data()
+            data, created_at = parse_backup(files[0].bytes, before["events"])
         except BackupError as exc:
             show_backup_message("복원할 수 없습니다", str(exc))
             return
@@ -1583,8 +1600,8 @@ async def main(page: ft.Page):
 
     def ask_undo_restore(e=None):
         try:
-            data, _ = parse_backup(restore_undo_state["value"].encode("utf-8"))
             before = collect_backup_data()
+            data, _ = parse_backup(restore_undo_state["value"].encode("utf-8"), before["events"])
         except BackupError as exc:
             show_backup_message("되돌릴 수 없습니다", str(exc))
             return
@@ -1705,7 +1722,7 @@ async def main(page: ft.Page):
     def build_backup_menu():
         controls = [
             ft.Text("💾 백업 복원", size=16, weight="bold", color="#1E3A8A"),
-            ft.Text("근무·메모·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#64748B"),
+            ft.Text("근무·메모·일정·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#64748B"),
             ft.Row([
                 backup_button("백업하기", "#2563EB", lambda e: page.run_task(save_backup_file)),
                 backup_button("복원하기", "#374151", lambda e: page.run_task(pick_backup_file)),
@@ -2460,6 +2477,7 @@ async def main(page: ft.Page):
     status_picker_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     driver_list_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     alarm_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    event_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     route_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     settings_menu_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     # 매월 유동적으로 변하는 자동 만근 일수 계산 로직
@@ -2822,6 +2840,7 @@ async def main(page: ft.Page):
                     memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
                     memo_control = ft.Text(memo_text, size=memo_size, color="black", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
                     memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=calendar_line_height)
+                    event_count = len(events_on(EVENT_LIST, date(current['year'], current['month'], day)))
                     is_today = (current['year'] == today_y and current['month'] == today_m and day == today_d)
                     date_labels = []
                     if holiday_name:
@@ -2851,12 +2870,22 @@ async def main(page: ft.Page):
                                          if departure_display is not None
                                          else [status_display, time_display, memo_display, None])
                         ], horizontal_alignment="stretch", spacing=0),
-                        left=1, right=1, top=19, bottom=0,
+                        left=1, right=1, top=19, bottom=6 if event_count else 0,
+                    )
+                    # 개인 일정은 칸이 좁아 점으로만 표시한다(최대 3개). 내용은 날짜를 누르면 보인다.
+                    event_dots = ft.Container(
+                        content=ft.Row(
+                            [ft.Container(width=5, height=5, border_radius=3, bgcolor="#F59E0B")
+                             for _ in range(min(event_count, 3))],
+                            alignment="center", spacing=2,
+                        ),
+                        left=0, right=0, bottom=2, height=5,
                     )
                     day_box = ft.Container(content=ft.Stack([
                         ft.Container(bgcolor="#2563EB", height=16, left=0, right=0, top=0) if is_today else ft.Container(),
                         day_header,
                         day_body,
+                        *([event_dots] if event_count else []),
                     ]), bgcolor="#FFF8D6" if is_today else "#FFFFFF", padding=0, border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR), border_radius=0, height=cell_h, expand=1, on_click=lambda e, dk=date_key: open_input_popup(dk))
                     week_row.controls.append(day_box)
             calendar_grid.controls.append(week_row)
@@ -2986,6 +3015,7 @@ async def main(page: ft.Page):
             hour_display_box.content.value, minute_display_box.content.value = "시간", "분"
             hour_display_box.content.color, minute_display_box.content.color = "grey", "grey"
         memo_field.value = DATE_MEMOS.get(date_key, "")
+        refresh_event_summary()
         alarm_mode = day_info.get("alarm_mode", "")
         if alarm_mode == "relative":
             date_alarm_dropdown.value = f"relative_{day_info.get('alarm_offset_minutes', 0)}"
@@ -3055,10 +3085,236 @@ async def main(page: ft.Page):
         }
         page.run_task(save_all_to_client_storage); page.run_task(reconcile_alarms, "schedule_saved"); popup_layer.visible = False; rebuild_interface()
 
+    # 📌 개인 일정 ----------------------------------------------------------
+    event_view_state = {"view": "list"}
+    event_summary_text = ft.Text("", size=13, color="#64748B", expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+    event_summary_row = ft.Container(
+        content=ft.Row([
+            ft.Text("📌 일정", size=13, weight="bold", color="#B45309"),
+            event_summary_text,
+            ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B", size=20),
+        ], spacing=8, vertical_alignment="center"),
+        height=36, padding=ft.Padding.symmetric(horizontal=10), bgcolor="#FFFBEB", border_radius=6,
+        border=ft.Border.all(1, "#FDE68A"), on_click=lambda e: open_event_popup(),
+    )
+
+    def selected_events():
+        return events_on(EVENT_LIST, date.fromisoformat(current["selected_date"]))
+
+    def refresh_event_summary():
+        events = selected_events()
+        if events:
+            more = f" 외 {len(events) - 1}개" if len(events) > 1 else ""
+            event_summary_text.value = f"{events[0]['time']} {events[0]['title']}".strip() + more
+            event_summary_text.color = "black"
+        else:
+            event_summary_text.value = "눌러서 추가"
+            event_summary_text.color = "#64748B"
+
+    def event_button(label, color, on_click, expand=1):
+        return ft.ElevatedButton(
+            label, bgcolor=color, color="white", expand=expand, height=40, on_click=on_click,
+            style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
+        )
+
+    def show_event_view(view, controls, height=None):
+        event_view_state["view"] = view
+        event_popup_layer.content = make_full_width_sheet(ft.Column(
+            controls, spacing=8, tight=True, horizontal_alignment="stretch", height=height,
+            scroll=ft.ScrollMode.AUTO if height else None,
+        ), top=12)
+        event_popup_layer.visible = True
+        page.update()
+
+    def close_event_popup(e=None):
+        event_popup_layer.visible = False
+        page.update()
+
+    def event_popup_back():
+        if event_view_state["view"] == "list":
+            close_event_popup()
+        else:
+            open_event_popup()
+
+    def open_event_popup(message=""):
+        day_text = current["selected_date"].replace("-", ".")
+        rows = []
+        for event in selected_events():
+            detail = describe_event(event)
+            rows.append(ft.Container(
+                content=ft.Row([
+                    ft.Text(event["time"] or "종일", size=14, weight="bold", color="#B45309", width=48),
+                    ft.Column([
+                        ft.Text(event["title"], size=15, weight="bold", color="black"),
+                        *([ft.Text(event["memo"], size=12, color="#374151")] if event["memo"] else []),
+                        *([ft.Text(detail, size=11, color="#64748B")] if detail else []),
+                    ], spacing=2, tight=True, expand=True),
+                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B", size=20),
+                ], spacing=8, vertical_alignment="center"),
+                padding=10, border_radius=8, bgcolor="#F8FAFC", border=ft.Border.all(1, "#E2E8F0"),
+                on_click=lambda e, item=event: open_event_form(item),
+            ))
+        if not rows:
+            rows.append(ft.Text("등록된 일정이 없습니다.", size=13, color="#64748B"))
+        listing = ft.Column(
+            rows, spacing=6, tight=True, horizontal_alignment="stretch",
+            **({"scroll": ft.ScrollMode.AUTO, "height": 330} if len(rows) > 4 else {}),
+        )
+        show_event_view("list", [
+            ft.Text(f"📌 {day_text} 일정", size=16, weight="bold", color="#1E3A8A"),
+            listing,
+            *([ft.Text(message, size=12, color="#137333")] if message else []),
+            ft.Row([
+                event_button("일정 추가", "#2563EB", lambda e: open_event_form()),
+                event_button("닫기", "#64748B", close_event_popup),
+            ], spacing=8),
+        ])
+
+    async def finish_event_change(reason):
+        await save_events()
+        await reconcile_alarms(reason)
+
+    def apply_event_change(events, reason, message):
+        EVENT_LIST[:] = events
+        page.run_task(finish_event_change, reason)
+        refresh_event_summary()
+        rebuild_interface()
+        open_event_popup(message)
+
+    async def warn_if_event_alarm_blocked():
+        """일정 알람을 켰는데 휴대폰 권한이 없으면 울리지 않으므로 바로 알려준다."""
+        if alarm_service is None:
+            return
+        await refresh_alarm_status()
+        if alarm_runtime_state["notifications_granted"] and alarm_runtime_state["exact_alarm_granted"]:
+            return
+
+        def open_settings(e):
+            page.pop_dialog()
+            open_alarm_settings_popup()
+
+        page.show_dialog(ft.AlertDialog(
+            title=ft.Text("알람 권한이 필요합니다", size=16, weight="bold", color="#1E3A8A"),
+            content=ft.Text("일정은 저장했습니다. 알람이 울리려면 알림 권한과 정확한 알람 권한을 허용해 주세요.", size=13),
+            actions=[
+                ft.TextButton("나중에", on_click=lambda e: page.pop_dialog()),
+                ft.TextButton("알람 설정 열기", on_click=open_settings),
+            ],
+        ))
+
+    def open_event_form(event=None):
+        def field(label, value, number=False, **kwargs):
+            return ft.TextField(
+                label=label, value=value, text_size=14, height=46, cursor_width=1,
+                content_padding=10, label_style=ft.TextStyle(size=12),
+                keyboard_type=ft.KeyboardType.NUMBER if number else ft.KeyboardType.TEXT, **kwargs,
+            )
+
+        def picker(label, options, value, **kwargs):
+            return ft.Dropdown(
+                label=label, value=str(value), text_size=13, dense=True, expand=1,
+                label_style=ft.TextStyle(size=12), content_padding=10,
+                options=[ft.DropdownOption(key=str(key), text=text) for key, text in options.items()], **kwargs,
+            )
+
+        source = event or {
+            "title": "", "date": current["selected_date"], "time": "", "memo": "",
+            "repeat": "none", "until": "", "alarm": NO_ALARM,
+        }
+        title_field = field("제목", source["title"], autofocus=event is None)
+        date_field = field("날짜 (8자리)", source["date"].replace("-", ""), number=True, expand=1)
+        time_field = field("시간 (비우면 종일)", source["time"].replace(":", ""), number=True, expand=1, hint_text="예: 1430")
+        until_field = field("끝나는 날 (비우면 계속)", source["until"].replace("-", ""), number=True, expand=1)
+        until_row = ft.Row([until_field], spacing=0)
+        memo_input = field("메모", source["memo"])
+        error_text = ft.Text("", size=12, color="#D93025", visible=False)
+
+        def update_repeat(e=None):
+            repeating = repeat_picker.value != "none"
+            until_row.visible = repeating
+            date_field.label = "시작 날짜 (8자리)" if repeating else "날짜 (8자리)"
+            if e is not None:
+                page.update()
+
+        repeat_picker = picker("반복", REPEAT_LABELS, source["repeat"], on_select=update_repeat)
+        alarm_picker = picker("알람", ALARM_LABELS, source["alarm"])
+        update_repeat()
+
+        def save(e):
+            values = dict(
+                title=title_field.value, start=date_field.value, time=time_field.value,
+                repeat=repeat_picker.value, until=until_field.value, memo=memo_input.value,
+                alarm=int(alarm_picker.value),
+            )
+            try:
+                saved = edit_event(event, **values) if event else make_event(**values)
+            except ValueError as error:
+                error_text.value, error_text.visible = str(error), True
+                page.update()
+                return
+            events = [saved if item["id"] == saved["id"] else item for item in EVENT_LIST]
+            if event is None:
+                events.append(saved)
+            moved = not events_on([saved], date.fromisoformat(current["selected_date"]))
+            apply_event_change(
+                events, "event_saved",
+                f"{saved['date'].replace('-', '.')} 일정으로 저장했습니다." if moved else "저장했습니다.",
+            )
+            if saved["alarm"] != NO_ALARM:
+                page.run_task(warn_if_event_alarm_blocked)
+
+        repeating_edit = event is not None and event["repeat"] != "none"
+        show_event_view("form", [
+            ft.Text("일정 수정" if event else "일정 추가", size=16, weight="bold", color="#1E3A8A"),
+            *([ft.Text("반복되는 모든 날짜가 함께 바뀝니다.", size=11, color="#D93025")] if repeating_edit else []),
+            title_field,
+            ft.Row([date_field, time_field], spacing=8),
+            ft.Row([repeat_picker, alarm_picker], spacing=8),
+            until_row,
+            memo_input,
+            error_text,
+            ft.Row([
+                event_button("저장", "#2563EB", save),
+                *([event_button("삭제", "#D93025", lambda e: ask_delete_event(event))] if event else []),
+                event_button("취소", "#64748B", lambda e: open_event_popup()),
+            ], spacing=8),
+            # 키보드가 열려도 메모와 저장 버튼까지 올릴 수 있는 여백.
+            ft.Container(height=180),
+        ], height=430)
+
+    def ask_delete_event(event):
+        day_key = current["selected_date"]
+        repeating = event["repeat"] != "none"
+
+        def delete_day(e):
+            apply_event_change(
+                delete_occurrence(EVENT_LIST, event["id"], day_key), "event_deleted", "이날 일정만 삭제했습니다.")
+
+        def delete_all(e):
+            apply_event_change(
+                [item for item in EVENT_LIST if item["id"] != event["id"]], "event_deleted", "삭제했습니다.")
+
+        if repeating:
+            buttons = [
+                event_button(f"{int(day_key[5:7])}월 {int(day_key[8:])}일만 삭제", "#2563EB", delete_day, expand=None),
+                event_button("반복 일정 전체 삭제", "#D93025", delete_all, expand=None),
+            ]
+        else:
+            buttons = [event_button("삭제", "#D93025", delete_all, expand=None)]
+        show_event_view("delete", [
+            ft.Text("일정 삭제", size=16, weight="bold", color="#D93025"),
+            ft.Text(event["title"], size=15, weight="bold"),
+            ft.Text("전체 삭제는 지난 날짜의 일정도 함께 지웁니다." if repeating else "이 일정을 삭제할까요?",
+                    size=12, color="#64748B"),
+            *buttons,
+            event_button("취소", "#64748B", lambda e: open_event_popup(), expand=None),
+        ])
+
     # [UI 개선] 키보드 표시 시 메모 입력란 가시성 및 알람 정보 배치 개선
     # 팝업 내부 스크롤뷰 레이아웃 구조체
     popup_card = make_full_width_sheet(ft.Column([
             ft.Row([popup_date_title], alignment="center"),
+            event_summary_row,
             ft.Row([current_status_display, ft.ElevatedButton(content=ft.Container(ft.Text("근무변경", size=13, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#374151", height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=ft.Padding.symmetric(horizontal=14)), on_click=open_status_picker)], alignment="spaceBetween"),
             ft.Divider(height=1),
             date_route_row,
@@ -3090,7 +3346,7 @@ async def main(page: ft.Page):
             # 메모 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
             # 키보드 위까지 올릴 수 있는 스크롤 여백.
             ft.Container(height=180),
-        ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=330), top=12)
+        ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=372), top=12)
 
     # 상단 내비게이션 바 (이전달 / 다음달 이동) 버튼 컴포넌트
     today_month_button = ft.TextButton(
@@ -3385,6 +3641,7 @@ async def main(page: ft.Page):
                 status_picker_popup_layer,
                 exit_confirm_popup_layer,
                 driver_list_popup_layer,
+                event_popup_layer,
                 alarm_settings_popup_layer,
                 route_settings_popup_layer,
                 settings_menu_popup_layer,
@@ -3410,6 +3667,12 @@ async def main(page: ft.Page):
             else:
                 route_settings_popup_layer.visible = False
                 page.update()
+            await root_view.confirm_pop(False)
+            return
+
+        # 일정 창은 날짜 창 위에 열리므로 먼저 처리한다. 입력 중이면 목록으로 돌아간다.
+        if event_popup_layer.visible and not alarm_settings_popup_layer.visible:
+            event_popup_back()
             await root_view.confirm_pop(False)
             return
 

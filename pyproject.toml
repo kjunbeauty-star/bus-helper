@@ -1,7 +1,7 @@
 [tool.flet]
 product = "버스캘린더"
 artifact = "BusCalendar_MJSE_V2"
-build_number = 23
+build_number = 24
 dev_packages = { work-alarm = "extensions/work_alarm" }
 
 # APK에 넣지 않을 파일. 이름이 정확히 일치해야 하며 *.py 같은 묶음 표기는 지원되지 않는다.
@@ -33,6 +33,7 @@ exclude = [
     "test_calendar_regressions.py",
     "test_company_selection_state.py",
     "test_data_utils.py",
+    "test_event_utils.py",
     "test_holiday_sync.py",
     "test_lunar_utils.py",
     "test_mkse_company_route_flow.py",

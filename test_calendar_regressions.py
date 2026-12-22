@@ -166,6 +166,20 @@ class CalendarRegressionTests(unittest.TestCase):
         popups = source.split("open_popups = [")[1].split("]")[0]
         self.assertIn("settings_menu_popup_layer", popups)
 
+    def test_personal_events_are_separate_from_work_records(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        # 근무 초기화와 근무 삭제가 개인 일정을 지우면 안 된다.
+        reset = source.split("def do_reset(e):")[1].split("reset_confirm_popup_layer.content")[0]
+        work_delete = source.split("def select_status_and_save(action):")[1].split("memo_value =")[0]
+        for block in (reset, work_delete):
+            self.assertNotIn("EVENT_LIST", block)
+        # 뒤로가기는 입력 중이던 일정 창을 날짜 창보다 먼저 처리한다.
+        back = source.split("async def on_root_view_confirm_pop(e):")[1]
+        self.assertLess(back.index("event_popup_back()"), back.index("open_popups = ["))
+        # 일정 알람 안내에서 여는 알람 설정 창은 일정 창보다 위에 있어야 보인다.
+        layers = source.split("driver_list_popup_layer,\n                event_popup_layer,")[1]
+        self.assertTrue(layers.lstrip().startswith("alarm_settings_popup_layer"))
+
 
 if __name__ == "__main__":
     unittest.main()

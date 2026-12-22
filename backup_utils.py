@@ -8,11 +8,12 @@ import re
 from alarm_models import AlarmSettings
 from annual_leave import parse_join_date
 from data_utils import normalize_contacts, normalize_input_data, normalize_schedules
+from event_utils import normalize_events
 from pattern_utils import normalize_pattern_state
 from route_models import normalize_routes_state
 
 BACKUP_FORMAT = "buscalendar-backup"
-BACKUP_VERSION = 1
+BACKUP_VERSION = 2  # 2: 개인 일정(events) 추가
 MAX_BACKUP_BYTES = 10 * 1024 * 1024
 
 SECTION_TYPES = {
@@ -26,6 +27,7 @@ SECTION_TYPES = {
     "emergency": list,
     "alarm_settings": dict,
     "join_date": str,
+    "events": list,
 }
 
 
@@ -69,6 +71,7 @@ def normalize_backup_data(data):
         "emergency": normalize_contacts(data["emergency"]),
         "alarm_settings": alarm_settings,
         "join_date": join_date,
+        "events": normalize_events(data["events"]),
     }
 
 
@@ -83,8 +86,11 @@ def build_backup(data, created_at, app_version=None):
     return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
 
 
-def parse_backup(raw):
-    """(정리된 데이터, 만든 시각)을 돌려준다. 하나라도 이상하면 아무것도 돌려주지 않는다."""
+def parse_backup(raw, current_events=()):
+    """(정리된 데이터, 만든 시각)을 돌려준다. 하나라도 이상하면 아무것도 돌려주지 않는다.
+
+    일정 기능이 생기기 전 백업이면 current_events(지금 일정)를 그대로 남긴다.
+    """
     if not raw:
         raise BackupError("파일을 읽을 수 없습니다.")
     if len(raw) > MAX_BACKUP_BYTES:
@@ -101,6 +107,8 @@ def parse_backup(raw):
     if version > BACKUP_VERSION:
         raise BackupError("더 새로운 버전에서 만든 백업입니다. 앱을 먼저 업데이트해 주세요.")
     data = payload.get("data")
+    if version == 1 and isinstance(data, dict):
+        data = {**data, "events": list(current_events)}
     # 빠진 항목을 빈 값으로 채우면 기존 데이터가 조용히 지워지므로 거부한다.
     if not isinstance(data, dict) or any(
         not isinstance(data.get(name), kind) for name, kind in SECTION_TYPES.items()
@@ -113,7 +121,7 @@ def parse_backup(raw):
     normalized = normalize_backup_data(data)
     if (len(normalized["schedules"]) != len(data["schedules"])
             or len(normalized["routes"]["routes"]) != len(data["routes"].get("routes") or [])
-            or any(len(normalized[name]) != len(data[name]) for name in ("phonebook", "emergency"))):
+            or any(len(normalized[name]) != len(data[name]) for name in ("phonebook", "emergency", "events"))):
         raise BackupError("백업 파일의 내용이 손상되어 복원할 수 없습니다.")
     return normalized, created_at
 
@@ -128,6 +136,7 @@ def summarize(data):
     return [
         ("근무 기록", f"{len(data['schedules'])}일"),
         ("메모", f"{len(data['memos'])}개"),
+        ("일정", f"{len(data['events'])}개"),
         ("근무 패턴", history[-1]["name"] if history else "없음"),
         ("노선", f"{len(data['routes']['routes'])}개"),
         ("기사 연락처", f"{len(data['phonebook'])}개"),

@@ -1,19 +1,24 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Callable, Iterable, Mapping, Any
 
 from alarm_models import (
     AFTERNOON_SHIFT,
+    EVENT_SHIFT,
     MORNING_SHIFT,
     AlarmEntry,
     AlarmSettings,
     ReconcilePlan,
 )
+from event_utils import NO_ALARM, events_on
 
 
 STATUS_TO_SHIFT = {"오전": MORNING_SHIFT, "오후": AFTERNOON_SHIFT}
 SHIFT_CODE = {MORNING_SHIFT: 1, AFTERNOON_SHIFT: 2}
+# 안드로이드는 앱 하나에 알람을 500개까지만 예약해 준다. 가까운 것부터 여유 있게 자른다.
+MAX_ALARMS = 400
 
 
 def build_alarm_id(work_date: date, shift: str) -> str:
@@ -140,6 +145,63 @@ def build_desired_alarms(
             memo=str(day_info.get("memo", "")),
         ))
     return alarms
+
+
+def add_event_alarms(
+    work_alarms: Iterable[AlarmEntry],
+    events: list[Mapping[str, Any]],
+    *,
+    start_date: date,
+    settings: AlarmSettings,
+    timezone: tzinfo,
+    now: datetime,
+    days: int = 90,
+) -> list[AlarmEntry]:
+    """근무 알람 목록에 개인 일정 알람을 더한다. 근무 알람 사용 여부와는 무관하다.
+
+    같은 시각에 두 알람이 울리면 나중 것이 앞의 것을 덮으므로 하나로 합친다.
+    """
+    now_ms = int(now.timestamp() * 1000)
+    groups: dict[int, list[tuple[str, Mapping[str, Any]]]] = {}
+    with_alarm = [event for event in events if event["alarm"] != NO_ALARM and event["time"]]
+    for offset in range(days):
+        day = start_date + timedelta(days=offset)
+        for event in events_on(with_alarm, day):
+            trigger_at = _trigger_millis(day, event["time"], timezone) - event["alarm"] * 60_000
+            if trigger_at > now_ms:
+                groups.setdefault(trigger_at, []).append((day.isoformat(), event))
+
+    result = {alarm.trigger_at: alarm for alarm in work_alarms}
+    for trigger_at, items in groups.items():
+        dates = {day for day, _ in items}
+        lines = [
+            f"{f'{day[5:7]}/{day[8:]} ' if len(dates) > 1 else ''}{event['time']} {event['title']}"
+            for day, event in items
+        ]
+        work = result.get(trigger_at)
+        if work is not None:
+            result[trigger_at] = replace(
+                work, message=f"{work.message} 일정: {', '.join(lines)}",
+                memo="\n".join(filter(None, [work.memo, *(f"일정 {line}" for line in lines)])),
+            )
+            continue
+        day, event = items[0]
+        single = len(items) == 1
+        result[trigger_at] = AlarmEntry(
+            alarm_id=f"event:{trigger_at}",
+            # 근무 알람 번호(YYYYMMDD+1자리)와 겹치지 않는, 분마다 하나뿐인 번호.
+            request_code=trigger_at // 60_000,
+            date=day if len(dates) == 1 else "",
+            shift=EVENT_SHIFT,
+            status=event["time"] if single else "",
+            trigger_at=trigger_at,
+            title=event["title"] if single else f"일정 {len(items)}개",
+            message=f"{int(day[5:7])}월 {int(day[8:])}일 {event['time']} 일정" if single else ", ".join(lines),
+            sound_enabled=settings.sound_enabled,
+            vibration_enabled=settings.vibration_enabled,
+            memo=event["memo"] if single else "\n".join(lines),
+        )
+    return [result[key] for key in sorted(result)][:MAX_ALARMS]
 
 
 def build_reconcile_plan(
