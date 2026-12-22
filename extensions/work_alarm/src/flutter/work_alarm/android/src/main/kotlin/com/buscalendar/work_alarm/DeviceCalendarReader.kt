@@ -4,7 +4,7 @@ import android.content.ContentUris
 import android.content.Context
 import android.provider.CalendarContract
 
-/** 휴대폰 캘린더(구글 일정 포함)를 읽기만 한다. 추가·수정·삭제 기능은 두지 않는다. */
+/** 휴대폰 캘린더(구글 일정 포함)를 읽기만 한다. 쓰는 기능은 WorkCalendarWriter에만 둔다. */
 internal class DeviceCalendarReader(private val context: Context) {
     fun calendars(): List<Map<String, Any>> {
         val projection = arrayOf(

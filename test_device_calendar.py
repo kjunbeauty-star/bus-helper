@@ -50,6 +50,11 @@ class CalendarChoiceTests(unittest.TestCase):
         self.assertEqual([c["id"] for c in CALENDARS if is_selected(c, {})], ["1"])
         self.assertEqual([c["id"] for c in CALENDARS if is_selected(c, {"1": False, "3": True})], ["3"])
 
+    def test_exported_work_calendar_is_off_by_default(self):
+        # 내보낸 근무를 다시 읽어 오면 달력에 근무가 두 번 보인다.
+        work = normalize_calendars([{"id": "5", "name": "버스근무", "account_type": "com.google", "visible": True}])
+        self.assertFalse(is_selected(work[0], {}))
+
     def test_broken_settings_fall_back_to_off(self):
         for raw in (None, [], {"enabled": "yes", "choices": ["1"]}):
             self.assertEqual(normalize_settings(raw), {"enabled": False, "choices": {}})
@@ -92,12 +97,11 @@ class NativeContractTests(unittest.TestCase):
     ROOT = Path(__file__).parent / "extensions/work_alarm/src"
     ANDROID = ROOT / "flutter/work_alarm/android/src/main"
 
-    def test_app_can_only_read_the_phone_calendar(self):
+    def test_viewing_code_never_writes(self):
         name = "{http://schemas.android.com/apk/res/android}name"
         root = ET.parse(self.ANDROID / "AndroidManifest.xml").getroot()
         permissions = {item.get(name) for item in root.iter("uses-permission")}
         self.assertIn("android.permission.READ_CALENDAR", permissions)
-        self.assertNotIn("android.permission.WRITE_CALENDAR", permissions)
         reader = (self.ANDROID / "kotlin/com/buscalendar/work_alarm/DeviceCalendarReader.kt").read_text(encoding="utf-8")
         for word in (".insert(", ".update(", ".delete(", "applyBatch"):
             self.assertNotIn(word, reader)
@@ -108,10 +112,12 @@ class NativeContractTests(unittest.TestCase):
         kotlin = (self.ANDROID / "kotlin/com/buscalendar/work_alarm/WorkAlarmPlugin.kt").read_text(encoding="utf-8")
         for snake, camel in (("request_calendar_permission", "requestCalendarPermission"),
                              ("open_app_settings", "openAppSettings"),
-                             ("read_device_calendar", "readDeviceCalendar")):
+                             ("read_device_calendar", "readDeviceCalendar"),
+                             ("read_work_calendar", "readWorkCalendar"),
+                             ("write_work_calendar", "writeWorkCalendar")):
             self.assertIn(f'"{snake}"', python)
             self.assertIn(f'case "{snake}"', dart)
-            self.assertIn(f'_invokeNativeMap("{camel}"', dart)
+            self.assertRegex(dart, rf'_invokeNativeMap\(\s*"{camel}"')
             self.assertIn(f'"{camel}" ->', kotlin)
 
 

@@ -91,7 +91,9 @@ class WorkAlarmServiceControl extends FletService {
         return {"started": false, "reason": "android_only"};
       case "request_calendar_permission":
         if (_supportsNativeAndroid) {
-          return await _invokeNativeMap("requestCalendarPermission");
+          return await _invokeNativeMap("requestCalendarPermission", {
+            "write": args is Map && args["write"] == true,
+          });
         }
         return {"granted": false};
       case "open_app_settings":
@@ -107,6 +109,19 @@ class WorkAlarmServiceControl extends FletService {
           });
         }
         return {"granted": false};
+      case "read_work_calendar":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("readWorkCalendar");
+        }
+        return {"granted": false};
+      case "write_work_calendar":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap(
+            "writeWorkCalendar",
+            Map<String, dynamic>.from(args as Map),
+          );
+        }
+        return {"applied": 0};
       default:
         throw UnsupportedError("Unknown WorkAlarmService method: $name");
     }

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+from work_export import CALENDAR_NAME
+
 GOOGLE_ACCOUNT_TYPE = "com.google"
 
 
@@ -51,7 +53,8 @@ def normalize_settings(raw):
 
 def is_selected(calendar_info, choices):
     """사용자가 고른 값이 없으면 구글 캘린더 앱에서 보이는 구글 일정만 켠다."""
-    default = calendar_info["google"] and calendar_info["visible"] and not calendar_info["holiday"]
+    default = (calendar_info["google"] and calendar_info["visible"] and not calendar_info["holiday"]
+               and calendar_info["name"].strip() != CALENDAR_NAME)
     return choices.get(calendar_info["id"], default)
 
 

@@ -34,6 +34,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
     private var exactAlarmSettingsResult: MethodChannel.Result? = null
     private var fullScreenSettingsResult: MethodChannel.Result? = null
     private var calendarPermissionResult: MethodChannel.Result? = null
+    private var calendarPermissionWrite = false
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -80,9 +81,12 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "cancelAll" -> result.success(cancelAll())
                 "stopRinging" -> result.success(stopRinging())
                 "testAlarm" -> result.success(testAlarm())
-                "requestCalendarPermission" -> requestCalendarPermission(result)
+                "requestCalendarPermission" ->
+                    requestCalendarPermission(call.argument<Boolean>("write") == true, result)
                 "openAppSettings" -> result.success(openAppSettings())
                 "readDeviceCalendar" -> readDeviceCalendar(call, result)
+                "readWorkCalendar" -> readWorkCalendar(result)
+                "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()
             }
         } catch (error: Exception) {
@@ -174,12 +178,16 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         currentActivity.startActivityForResult(intent, REQUEST_FULL_SCREEN_SETTINGS)
     }
 
-    private fun calendarGranted(): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
-            PackageManager.PERMISSION_GRANTED
+    private fun calendarPermissions(write: Boolean): Array<String> =
+        if (write) arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+        else arrayOf(Manifest.permission.READ_CALENDAR)
 
-    private fun requestCalendarPermission(result: MethodChannel.Result) {
-        if (calendarGranted()) {
+    private fun calendarGranted(write: Boolean = false): Boolean = calendarPermissions(write).all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestCalendarPermission(write: Boolean, result: MethodChannel.Result) {
+        if (calendarGranted(write)) {
             result.success(mapOf("granted" to true))
             return
         }
@@ -187,9 +195,10 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
             ?: throw IllegalStateException("Calendar permission requires an attached Activity")
         check(calendarPermissionResult == null) { "Calendar permission request already active" }
         calendarPermissionResult = result
+        calendarPermissionWrite = write
         ActivityCompat.requestPermissions(
             currentActivity,
-            arrayOf(Manifest.permission.READ_CALENDAR),
+            calendarPermissions(write),
             REQUEST_CALENDAR_PERMISSION,
         )
     }
@@ -204,7 +213,19 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         return mapOf("opened" to true)
     }
 
-    /** 일정이 많으면 오래 걸릴 수 있어 화면이 멈추지 않도록 별도 스레드에서 읽는다. */
+    /** 일정이 많으면 오래 걸릴 수 있어 화면이 멈추지 않도록 별도 스레드에서 처리한다. */
+    private fun runInBackground(result: MethodChannel.Result, work: () -> Map<String, Any?>) {
+        val mainThread = Handler(Looper.getMainLooper())
+        Thread {
+            try {
+                val data = work()
+                mainThread.post { result.success(data) }
+            } catch (error: Exception) {
+                mainThread.post { result.error("device_calendar_error", error.message, null) }
+            }
+        }.start()
+    }
+
     private fun readDeviceCalendar(call: MethodCall, result: MethodChannel.Result) {
         if (!calendarGranted()) {
             result.success(mapOf("granted" to false))
@@ -212,20 +233,41 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         }
         val begin = (call.argument<Number>("begin") ?: error("begin is required")).toLong()
         val end = (call.argument<Number>("end") ?: error("end is required")).toLong()
-        val mainThread = Handler(Looper.getMainLooper())
-        Thread {
-            try {
-                val reader = DeviceCalendarReader(context)
-                val data = mapOf(
-                    "granted" to true,
-                    "calendars" to reader.calendars(),
-                    "events" to reader.events(begin, end),
-                )
-                mainThread.post { result.success(data) }
-            } catch (error: Exception) {
-                mainThread.post { result.error("device_calendar_error", error.message, null) }
-            }
-        }.start()
+        runInBackground(result) {
+            val reader = DeviceCalendarReader(context)
+            mapOf(
+                "granted" to true,
+                "calendars" to reader.calendars(),
+                "events" to reader.events(begin, end),
+            )
+        }
+    }
+
+    private fun readWorkCalendar(result: MethodChannel.Result) {
+        if (!calendarGranted(write = true)) {
+            result.success(mapOf("granted" to false))
+            return
+        }
+        runInBackground(result) {
+            val writer = WorkCalendarWriter(context)
+            val calendar = writer.findCalendar()
+            mapOf(
+                "granted" to true,
+                "calendar" to calendar,
+                "events" to if (calendar == null) emptyList() else writer.ownEvents(calendar["id"] as String),
+            )
+        }
+    }
+
+    private fun writeWorkCalendar(call: MethodCall, result: MethodChannel.Result) {
+        check(calendarGranted(write = true)) { "Calendar write permission is required" }
+        val calendarId = call.argument<String>("calendar_id") ?: error("calendar_id is required")
+        val inserts = call.argument<List<Map<*, *>>>("inserts").orEmpty()
+        val updates = call.argument<List<Map<*, *>>>("updates").orEmpty()
+        val deletes = call.argument<List<*>>("deletes").orEmpty().map { it.toString() }
+        runInBackground(result) {
+            mapOf("applied" to WorkCalendarWriter(context).apply(calendarId, inserts, updates, deletes))
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -236,7 +278,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         if (requestCode == REQUEST_CALENDAR_PERMISSION) {
             val pending = calendarPermissionResult ?: return true
             calendarPermissionResult = null
-            pending.success(mapOf("granted" to calendarGranted()))
+            pending.success(mapOf("granted" to calendarGranted(calendarPermissionWrite)))
             return true
         }
         if (requestCode != REQUEST_NOTIFICATION_PERMISSION) return false

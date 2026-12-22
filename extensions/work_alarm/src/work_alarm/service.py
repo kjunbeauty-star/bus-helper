@@ -39,9 +39,9 @@ class WorkAlarmService(ft.Service):
     async def test_alarm(self) -> dict[str, Any]:
         return await self._invoke_method("test_alarm")
 
-    async def request_calendar_permission(self) -> dict[str, Any]:
+    async def request_calendar_permission(self, write: bool = False) -> dict[str, Any]:
         # 사용자가 권한 창에서 고를 때까지 기다린다.
-        return await self._invoke_method("request_calendar_permission", timeout=300)
+        return await self._invoke_method("request_calendar_permission", {"write": write}, timeout=300)
 
     async def open_app_settings(self) -> dict[str, Any]:
         return await self._invoke_method("open_app_settings")
@@ -50,4 +50,13 @@ class WorkAlarmService(ft.Service):
         """[begin, end) 밀리초 구간의 휴대폰 캘린더 목록과 일정을 읽는다."""
         return await self._invoke_method(
             "read_device_calendar", {"begin": begin, "end": end}, timeout=30,
+        )
+
+    async def read_work_calendar(self) -> dict[str, Any]:
+        """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
+        return await self._invoke_method("read_work_calendar", timeout=30)
+
+    async def write_work_calendar(self, calendar_id: str, plan: Mapping[str, Any]) -> dict[str, Any]:
+        return await self._invoke_method(
+            "write_work_calendar", {"calendar_id": calendar_id, **plan}, timeout=60,
         )

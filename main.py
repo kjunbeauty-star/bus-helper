@@ -40,6 +40,10 @@ from device_calendar import (
     describe_device_event, index_events, is_selected, month_window, normalize_calendars,
     normalize_settings, query_range,
 )
+from work_export import (
+    CALENDAR_NAME, build_entries, change_count, export_window, normalize_export_settings,
+    plan_changes, plan_delete_all,
+)
 from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm
 from alarm_models import AlarmSettings, SCHEMA_VERSION
 
@@ -105,6 +109,7 @@ STORAGE_ROUTES_KEY = "bus_helper_routes"
 STORAGE_JOIN_DATE_KEY = "bus_helper_join_date"
 STORAGE_EVENTS_KEY = "bus_helper_events"
 STORAGE_DEVICE_CALENDAR_KEY = "bus_helper_device_calendar"
+STORAGE_WORK_EXPORT_KEY = "bus_helper_work_export"
 STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
@@ -256,6 +261,13 @@ async def main(page: ft.Page):
     # 구글 일정은 휴대폰 캘린더에서 그때그때 읽고 앱에 저장하지 않는다.
     device_calendar_state = {
         "window": None, "raw": [], "calendars": [], "days": {}, "granted": None, "message": "", "request": 0,
+    }
+    work_export_settings = normalize_export_settings(
+        safe_json_load(await page.shared_preferences.get(STORAGE_WORK_EXPORT_KEY), dict, {}))
+    # view: 설정 메뉴에서 보여줄 화면(""=기본, "confirm"=처음 내보내기 확인, "delete"=지우기 확인)
+    work_export_state = {
+        "view": "", "message": "", "error": False, "calendar": None, "count": 0, "waiting": 0,
+        "synced_at": "", "running": False, "again": None,
     }
     saved_alarm_settings = await page.shared_preferences.get(STORAGE_ALARM_SETTINGS_KEY)
     saved_online_holidays = await page.shared_preferences.get(STORAGE_HOLIDAYS_KEY)
@@ -789,6 +801,8 @@ async def main(page: ft.Page):
             print(f"[Reconcile] expired_date_alarms_cleared={expired_count}", flush=True)
         if alarm_service is None:
             return {"native_scheduling": False, "reason": "android_only"}
+        # 근무가 바뀌는 모든 경로가 이 함수를 지나므로 구글 내보내기도 여기서 함께 맞춘다.
+        page.run_task(sync_work_export, reason)
         print(f"[Reconcile] started reason={reason}", flush=True)
         try:
             now = datetime.now(KST)
@@ -1892,6 +1906,205 @@ async def main(page: ft.Page):
         ], spacing=8))
         return controls
 
+    async def save_work_export_settings():
+        await page.shared_preferences.set(
+            STORAGE_WORK_EXPORT_KEY, json.dumps(work_export_settings, ensure_ascii=False))
+
+    def show_work_export(message=None, error=False, view=None):
+        if message is not None:
+            work_export_state.update({"message": message, "error": error})
+        if view is not None:
+            work_export_state["view"] = view
+        rebuild_settings_view()
+
+    def work_export_summary():
+        if not work_export_settings["enabled"]:
+            return "사용 안 함"
+        return "확인 필요" if work_export_state["error"] else "사용 중"
+
+    async def read_work_calendar():
+        """버스근무 캘린더를 읽는다. 쓸 수 없는 상태면 이유를 화면에 남기고 None을 돌려준다."""
+        result = await alarm_service.read_work_calendar()
+        calendar_info = result.get("calendar") if isinstance(result, dict) else None
+        work_export_state["calendar"] = calendar_info
+        if result.get("granted") is not True:
+            show_work_export("캘린더 권한이 꺼져 있습니다. 아래 버튼을 눌러 허용해 주세요.", True)
+        elif not calendar_info:
+            show_work_export(f"휴대폰에서 '{CALENDAR_NAME}' 캘린더를 찾지 못했습니다.", True)
+        elif not calendar_info.get("sync"):
+            show_work_export(
+                f"'{CALENDAR_NAME}' 캘린더의 동기화가 꺼져 있습니다. 구글 캘린더 앱 설정에서 켜 주세요.", True)
+        else:
+            return result
+        return None
+
+    def current_work_plan(existing):
+        first, last = export_window(datetime.now(KST).date())
+        entries = build_entries(first, last, get_effective_day_info, departure_for)
+        return entries, plan_changes(entries, existing, first, last)
+
+    async def sync_work_export(reason="manual"):
+        """버스캘린더 근무를 기준으로 구글 버스근무 캘린더를 맞춘다."""
+        state = work_export_state
+        if alarm_service is None or not work_export_settings["enabled"]:
+            return
+        if state["running"]:
+            state["again"] = reason
+            return
+        state["running"] = True
+        try:
+            result = await read_work_calendar()
+            if result is None:
+                return
+            if result["calendar"]["id"] != work_export_settings["calendar_id"]:
+                # 계정이 바뀌면 다른 사람 캘린더일 수 있으므로 확인 없이 쓰지 않는다.
+                work_export_settings.update({"enabled": False, "calendar_id": ""})
+                await save_work_export_settings()
+                show_work_export(f"'{CALENDAR_NAME}' 캘린더가 바뀌었습니다. 다시 시작해 주세요.", True)
+                return
+            entries, plan = current_work_plan(result.get("events") or [])
+            if not entries and plan["deletes"] and reason in ("app_start", "app_resumed"):
+                # 앱 자료를 읽지 못해 비어 보일 수도 있으므로 켜자마자 전부 지우지 않는다.
+                show_work_export("버스캘린더에 근무가 없어 구글의 근무를 그대로 두었습니다.", True)
+                return
+            if change_count(plan):
+                await alarm_service.write_work_calendar(work_export_settings["calendar_id"], plan)
+                result = await read_work_calendar()
+                if result is None:
+                    return
+            state["count"] = len(entries)
+            state["waiting"] = sum(1 for event in result.get("events") or [] if not event.get("uploaded"))
+            state["synced_at"] = datetime.now(KST).strftime("%m/%d %H:%M")
+            show_work_export("", False)
+        except Exception as exc:
+            print(f"[WorkExport] sync failed reason={reason}: {type(exc).__name__}", flush=True)
+            show_work_export("구글 캘린더에 반영하지 못했습니다. 잠시 뒤 지금 반영을 눌러 주세요.", True)
+        finally:
+            state["running"] = False
+            again, state["again"] = state["again"], None
+            if again is not None:
+                page.run_task(sync_work_export, again)
+
+    async def prepare_work_export(e=None):
+        """처음 내보내기 전에 권한과 캘린더를 확인하고 몇 건을 넣는지 보여준다."""
+        try:
+            permission = await alarm_service.request_calendar_permission(write=True)
+            if permission.get("granted") is not True:
+                show_work_export("캘린더 권한을 허용해야 내보낼 수 있습니다.", True, "")
+                return
+            result = await read_work_calendar()
+            if result is None:
+                return
+            if work_export_settings["enabled"]:
+                await sync_work_export("permission")
+                return
+            entries, _ = current_work_plan(result.get("events") or [])
+            work_export_state["count"] = len(entries)
+            if entries:
+                show_work_export("", False, "confirm")
+            else:
+                show_work_export("내보낼 근무가 없습니다. 달력에 근무를 먼저 입력해 주세요.", True, "")
+        except Exception as exc:
+            print(f"[WorkExport] prepare failed: {type(exc).__name__}", flush=True)
+            show_work_export("캘린더를 확인하지 못했습니다. 다시 시도해 주세요.", True, "")
+
+    async def start_work_export(e=None):
+        if not work_export_state["calendar"]:
+            return
+        work_export_settings.update({"enabled": True, "calendar_id": work_export_state["calendar"]["id"]})
+        await save_work_export_settings()
+        show_work_export("구글 캘린더에 넣는 중입니다.", False, "")
+        await sync_work_export("start")
+
+    async def stop_work_export(e=None):
+        work_export_settings.update({"enabled": False, "calendar_id": ""})
+        await save_work_export_settings()
+        show_work_export("내보내기를 껐습니다. 이미 넣은 근무는 구글에 남아 있습니다.", False, "")
+
+    async def delete_exported_work(e=None):
+        """앱이 넣은 근무만 구글에서 모두 지우고 내보내기를 끈다."""
+        work_export_settings.update({"enabled": False, "calendar_id": ""})
+        await save_work_export_settings()
+        try:
+            result = await read_work_calendar()
+            if result is None:
+                show_work_export(view="")
+                return
+            plan = plan_delete_all(result.get("events") or [])
+            if change_count(plan):
+                await alarm_service.write_work_calendar(result["calendar"]["id"], plan)
+            show_work_export(f"구글에서 근무 {change_count(plan)}건을 지우고 내보내기를 껐습니다.", False, "")
+        except Exception as exc:
+            print(f"[WorkExport] delete failed: {type(exc).__name__}", flush=True)
+            show_work_export("구글의 근무를 지우지 못했습니다. 다시 시도해 주세요.", True, "")
+
+    def open_work_export_menu(e=None):
+        work_export_state["view"] = ""
+        if not work_export_settings["enabled"]:
+            work_export_state.update({"message": "", "error": False})
+        open_settings_menu_popup(build_work_export_menu)
+
+    def build_work_export_menu():
+        state, gray = work_export_state, "#64748B"
+        def run(action):
+            return lambda e: page.run_task(action)
+        controls = [ft.Text("📤 근무 내보내기", size=16, weight="bold", color="#1E3A8A")]
+        if alarm_service is None:
+            return controls + [ft.Text("안드로이드 앱에서만 사용할 수 있습니다.", size=13, color=gray)]
+        first, last = export_window(datetime.now(KST).date())
+        period = f"{first.strftime('%Y.%m.%d')} ~ {last.strftime('%Y.%m.%d')}"
+        account = (state["calendar"] or {}).get("account", "")
+        if state["view"] == "confirm":
+            return controls + [
+                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에 근무 {state['count']}건을 넣을까요?", size=14, weight="bold", color="black"),
+                ft.Text(f"계정: {account}\n기간: {period}", size=12, color="#374151"),
+                ft.Text("근무·첫탕·순번·차고지·노선만 넣고 메모와 개인 일정은 넣지 않습니다. 이후 근무를 바꾸면 자동으로 반영됩니다.", size=11, color=gray),
+                ft.Row([
+                    backup_button("내보내기", "#2563EB", run(start_work_export)),
+                    backup_button("취소", "#374151", lambda e: show_work_export("", False, "")),
+                ], spacing=8),
+            ]
+        if state["view"] == "delete":
+            return controls + [
+                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에서 앱이 넣은 근무를 모두 지울까요?", size=14, weight="bold", color="#D93025"),
+                ft.Text("버스캘린더의 근무는 그대로 있습니다. 내보내기도 함께 꺼집니다.", size=12, color=gray),
+                ft.Row([
+                    backup_button("모두 지우기", "#D93025", run(delete_exported_work)),
+                    backup_button("취소", "#374151", lambda e: show_work_export(view="")),
+                ], spacing=8),
+            ]
+        message = ([ft.Text(state["message"], size=12, color="#D93025" if state["error"] else "#137333")]
+                   if state["message"] else [])
+        guide = []
+        if state["error"] and "찾지 못했습니다" in state["message"]:
+            guide = [ft.Text(
+                "1. PC나 휴대폰 인터넷에서 calendar.google.com을 PC 화면으로 엽니다.\n"
+                "2. 왼쪽 '다른 캘린더' 옆 + → 새 캘린더 만들기를 누릅니다.\n"
+                f"3. 이름을 {CALENDAR_NAME}(띄어쓰기 없이)로 만듭니다.\n"
+                "4. 휴대폰 구글 캘린더 앱을 한 번 열어 새로고침한 뒤 다시 눌러 주세요.", size=12, color="#374151")]
+        if not work_export_settings["enabled"]:
+            return controls + [
+                ft.Text(f"근무와 첫탕 시간을 구글 '{CALENDAR_NAME}' 캘린더에 자동으로 넣습니다.", size=13, color="black"),
+                ft.Text("다른 구글 일정은 건드리지 않습니다. 근무 수정은 버스캘린더에서만 하세요.", size=11, color=gray),
+                *message, *guide,
+                ft.Row([backup_button("시작하기", "#2563EB", run(prepare_work_export))]),
+            ]
+        if state["synced_at"]:
+            controls.append(ft.Text(
+                f"근무 {state['count']}건 · 마지막 반영 {state['synced_at']}", size=13, weight="bold", color="black"))
+        controls.append(ft.Text(f"{f'계정: {account}' if account else ''}\n기간: {period}".strip(), size=12, color="#374151"))
+        if state["waiting"] and not state["error"]:
+            controls.append(ft.Text(
+                f"{state['waiting']}건은 구글로 올라가는 중입니다. 인터넷에 연결되어 있으면 곧 올라갑니다.", size=12, color="#B45309"))
+        return controls + message + guide + [
+            ft.Row([
+                backup_button("지금 반영", "#2563EB", run(prepare_work_export)),
+                backup_button("내보내기 끄기", "#374151", run(stop_work_export)),
+            ], spacing=8),
+            ft.TextButton("구글에서 근무 모두 지우기", on_click=lambda e: show_work_export(view="delete"),
+                          style=ft.ButtonStyle(color="#D93025")),
+        ]
+
     def settings_menu_row(title, on_click, summary=None):
         """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다."""
         return ft.Container(
@@ -1951,6 +2164,10 @@ async def main(page: ft.Page):
             settings_menu_row(
                 "📆 구글 일정", lambda e: open_settings_menu_popup(build_device_calendar_menu),
                 ft.Text(device_calendar_summary(), size=12, color="#64748B"),
+            ),
+            settings_menu_row(
+                "📤 근무 내보내기", open_work_export_menu,
+                ft.Text(work_export_summary(), size=12, color="#64748B"),
             ),
             settings_menu_row("📅 연차계산", open_annual_leave_menu),
             settings_menu_row("💾 백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
@@ -2830,6 +3047,26 @@ async def main(page: ft.Page):
             return {"status": p_status, "start_time": "", "order_no": "", "memo": DATE_MEMOS.get(date_key, "")}
         return {"status": "", "start_time": "", "order_no": ""}
 
+    def departure_for(date_key, day_info):
+        """그날의 출발 차고지. 저장된 값이 없으면 팝업과 같은 시간표에서 찾는다."""
+        departure = str(day_info.get("departure", "") or "").strip()
+        status = day_info.get("status", "")
+        if (departure or not day_info.get("start_time") or status not in ("오전", "오후")
+                or day_info.get("start_time_override", False) is True):
+            return departure
+        route_id, route_number = day_info.get("route_id", ""), day_info.get("route_number", "")
+        route = find_route(routes_state, route_id) or find_route_by_number(routes_state, route_number)
+        if route is None and not route_id and not route_number:
+            route = default_route(routes_state)
+        if route is None:
+            return ""
+        service = service_for_date(
+            route["route_number"], day_type_for_date(date_key, lambda key: bool(get_holiday_name(key))),
+            day_info.get("service_type", ""),
+        )
+        schedule = lookup_schedule(route["route_number"], service, status, day_info.get("order_no", ""))
+        return schedule.get("departure", "") if schedule else ""
+
     def clear_expired_date_alarms(now=None):
         """Clear only expired per-date alarm overrides; preserve work data and memos."""
         current_time = now or datetime.now(KST)
@@ -2979,21 +3216,7 @@ async def main(page: ft.Page):
                     ] + ([ft.Text(status_order, size=order_font_size, weight="normal", color="#64748B", no_wrap=True)] if status_order else []), alignment="center", vertical_alignment="center", spacing=0, tight=True)
                     time_text = ft.Text(start_time, size=calendar_status_size, weight="normal", color=text_color, no_wrap=True) if start_time and status != "휴무" else None
                     time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
-                    departure = str(day_info.get("departure", "") or "").strip()
-                    # 기존 일정에는 departure가 없을 수 있어 팝업과 같은 시간표를 표시용으로 조회한다.
-                    if (not departure and time_text and status in ("오전", "오후")
-                            and day_info.get("start_time_override", False) is not True):
-                        display_route = find_route(routes_state, route_id) or find_route_by_number(routes_state, route_number)
-                        if display_route is None and not route_id and not route_number:
-                            display_route = default_route(routes_state)
-                        if display_route is not None:
-                            display_day_type = day_type_for_date(date_key, lambda key: bool(get_holiday_name(key)))
-                            display_service = service_for_date(
-                                display_route["route_number"], display_day_type, day_info.get("service_type", ""),
-                            )
-                            display_schedule = lookup_schedule(display_route["route_number"], display_service, status, order_no)
-                            if display_schedule:
-                                departure = display_schedule.get("departure", "")
+                    departure = departure_for(date_key, day_info)
                     departure_display = ft.Row([ft.Text(
                         departure, size=calendar_status_size, weight="normal", color=text_color,
                         no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,

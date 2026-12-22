@@ -9,7 +9,7 @@ PACKAGED = {
     "backup_utils.py", "device_calendar.py", "event_utils.py",
     "data_utils.py", "favicon.png", "holiday_sync.py", "lunar_utils.py", "main.py",
     "pattern_utils.py", "pyproject.toml", "requirements.txt", "route_models.py",
-    "route_schedule.py",
+    "route_schedule.py", "work_export.py",
 }
 
 
