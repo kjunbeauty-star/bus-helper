@@ -24,6 +24,7 @@ exclude = [
     "test_alarm_logic.py",
     "test_alarm_stage5_integration.py",
     "test_app_update.py",
+    "test_backup_utils.py",
     "test_calendar_changes.py",
     "test_calendar_regressions.py",
     "test_company_selection_state.py",

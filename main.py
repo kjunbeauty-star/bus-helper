@@ -11,7 +11,15 @@ from datetime import datetime, timedelta, timezone
 import flet as ft
 import json
 from annual_leave import calculate_annual_leave, calculate_pay_grade, parse_join_date
-from app_update import check_for_update
+from app_update import check_for_update, get_current_app_version
+from backup_utils import (
+    BackupError,
+    backup_file_name,
+    build_backup,
+    normalize_backup_data,
+    parse_backup,
+    summarize,
+)
 
 from route_models import (
     DAY_TYPES, day_type_for_date, default_route, empty_times, find_route,
@@ -87,6 +95,7 @@ STORAGE_HOLIDAYS_KEY = "bus_helper_online_holidays"
 STORAGE_HOLIDAY_CHECK_MONTH_KEY = "bus_helper_holiday_check_month"
 STORAGE_ROUTES_KEY = "bus_helper_routes"
 STORAGE_JOIN_DATE_KEY = "bus_helper_join_date"
+STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
 )
@@ -185,6 +194,8 @@ async def main(page: ft.Page):
     # Service는 화면 레이어(overlay)가 아니라 page.services에 등록해야 한다.
     url_launcher = ft.UrlLauncher()
     page.services.append(url_launcher)
+    file_picker = ft.FilePicker()
+    page.services.append(file_picker)
 
     # 안드로이드 네이티브 앱에서만 상태바(시간/배터리/신호) 침범 방지용 상단 여백 추가
     # 웹(Render) 배포는 브라우저가 자체적으로 상태바를 처리하므로 영향 없어야 함
@@ -239,6 +250,7 @@ async def main(page: ft.Page):
     except ValueError:
         join_date_state = {"value": ""}
     ONLINE_HOLIDAYS = safe_json_load(saved_online_holidays, dict, {})
+    restore_undo_state = {"value": await page.shared_preferences.get(STORAGE_RESTORE_UNDO_KEY) or ""}
     alarm_settings_state = AlarmSettings.from_dict(
         safe_json_load(saved_alarm_settings, dict, {})
     ).to_dict()
@@ -1489,6 +1501,181 @@ async def main(page: ft.Page):
         )]
         page.show_dialog(join_date_dialog)
 
+    # 💾 백업 / 복원 -------------------------------------------------------
+    def collect_backup_data():
+        return normalize_backup_data({
+            "schedules": USER_SCHEDULES,
+            "memos": DATE_MEMOS,
+            "mangeun_targets": MANGEUN_TARGETS,
+            "work_pattern": pattern_state,
+            "routes": routes_state,
+            "input_data": input_data_state,
+            "phonebook": PHONEBOOK_LIST,
+            "emergency": EMERGENCY_LIST,
+            "alarm_settings": alarm_settings_state,
+            "join_date": join_date_state["value"],
+        })
+
+    def apply_backup_data(data):
+        # 여러 화면 함수가 같은 객체를 참조하므로 새로 대입하지 않고 내용만 바꾼다.
+        for target, name in (
+            (USER_SCHEDULES, "schedules"), (DATE_MEMOS, "memos"),
+            (MANGEUN_TARGETS, "mangeun_targets"), (pattern_state, "work_pattern"),
+            (routes_state, "routes"), (input_data_state, "input_data"),
+            (alarm_settings_state, "alarm_settings"),
+        ):
+            target.clear()
+            target.update(data[name])
+        PHONEBOOK_LIST[:] = data["phonebook"]
+        EMERGENCY_LIST[:] = data["emergency"]
+        join_date_state["value"] = data["join_date"]
+        join_date_message.value = ""
+
+    async def store_backup_data():
+        await save_all_to_client_storage()
+        await save_routes()
+        await save_alarm_settings()
+        if join_date_state["value"]:
+            await page.shared_preferences.set(STORAGE_JOIN_DATE_KEY, join_date_state["value"])
+        else:
+            await page.shared_preferences.remove(STORAGE_JOIN_DATE_KEY)
+
+    def show_backup_message(title, message):
+        page.show_dialog(ft.AlertDialog(
+            title=ft.Text(title, size=16, weight="bold", color="#1E3A8A"),
+            content=ft.Text(message, size=13),
+            actions=[ft.TextButton("확인", on_click=lambda e: page.pop_dialog())],
+        ))
+
+    async def save_backup_file(e=None):
+        try:
+            now = datetime.now(KST)
+            path = await file_picker.save_file(
+                dialog_title="백업 파일 저장", file_name=backup_file_name(now),
+                src_bytes=build_backup(collect_backup_data(), now, get_current_app_version()),
+            )
+        except Exception as exc:
+            print(f"[Backup] save failed: {exc}", flush=True)
+            show_backup_message("백업 실패", "백업 파일을 저장하지 못했습니다. 다시 시도해 주세요.")
+            return
+        # 웹은 저장 위치를 알려주지 않고, 앱에서 경로가 없으면 사용자가 취소한 것이다.
+        if path or page.web:
+            show_backup_message("백업 완료", "백업 파일을 저장했습니다.\n연락처가 들어 있으니 다른 사람에게 보내지 마세요.")
+
+    async def pick_backup_file(e=None):
+        try:
+            files = await file_picker.pick_files(
+                dialog_title="백업 파일 선택", with_data=True, cancel_upload_on_window_blur=False,
+            )
+            if not files:
+                return
+            data, created_at = parse_backup(files[0].bytes)
+            before = collect_backup_data()
+        except BackupError as exc:
+            show_backup_message("복원할 수 없습니다", str(exc))
+            return
+        except Exception as exc:
+            print(f"[Backup] open failed: {exc}", flush=True)
+            show_backup_message("복원할 수 없습니다", "파일을 읽지 못했습니다. 다시 시도해 주세요.")
+            return
+        made = f"{created_at:%Y.%m.%d %H:%M}에 만든 백업" if created_at else "만든 날짜를 알 수 없는 백업"
+        show_restore_confirm("이 백업으로 복원할까요?", made, "백업", before, data, undo=False)
+
+    def ask_undo_restore(e=None):
+        try:
+            data, _ = parse_backup(restore_undo_state["value"].encode("utf-8"))
+            before = collect_backup_data()
+        except BackupError as exc:
+            show_backup_message("되돌릴 수 없습니다", str(exc))
+            return
+        show_restore_confirm(
+            "복원 전으로 되돌릴까요?", "복원한 뒤에 입력한 내용은 사라집니다.",
+            "복원 전", before, data, undo=True,
+        )
+
+    def show_restore_confirm(title, note, new_label, before, data, undo):
+        def row(name, old, new, header=False):
+            new_color = "#64748B" if header else ("#D93025" if old != new else "black")
+            return ft.Row([
+                ft.Text(name, size=12, color="#64748B", expand=4),
+                ft.Text(old, size=12, expand=5, weight="bold" if header else "normal", color="#64748B" if header else "black"),
+                ft.Text(new, size=12, expand=5, weight="bold" if header or old != new else "normal", color=new_color),
+            ], spacing=4)
+
+        rows = [row("", "지금", new_label, header=True)]
+        rows += [row(name, old, new) for (name, old), (_, new) in zip(summarize(before), summarize(data))]
+
+        async def confirm(e):
+            page.pop_dialog()
+            await run_restore(before, data, undo)
+
+        page.show_dialog(ft.AlertDialog(
+            modal=True,
+            title=ft.Text(title, size=16, weight="bold", color="#1E3A8A"),
+            content=ft.Container(content=ft.Column([
+                ft.Text(note, size=12, color="#64748B"),
+                *rows,
+                ft.Text("지금 앱에 있는 내용은 모두 바뀝니다.", size=12, weight="bold", color="#D93025"),
+            ], spacing=8, tight=True), width=300),
+            scrollable=True,
+            actions=[
+                ft.TextButton("취소", on_click=lambda e: page.pop_dialog()),
+                ft.ElevatedButton("되돌리기" if undo else "복원", bgcolor="#D93025", color="white", on_click=confirm),
+            ],
+        ))
+
+    async def run_restore(before, data, undo):
+        try:
+            if not undo:
+                # 덮어쓰기 전에 지금 내용을 먼저 저장해 두어야 되돌릴 수 있다.
+                undo_text = build_backup(before, datetime.now(KST), get_current_app_version()).decode("utf-8")
+                await page.shared_preferences.set(STORAGE_RESTORE_UNDO_KEY, undo_text)
+                restore_undo_state["value"] = undo_text
+            apply_backup_data(data)
+            await store_backup_data()
+            if undo:
+                await page.shared_preferences.remove(STORAGE_RESTORE_UNDO_KEY)
+                restore_undo_state["value"] = ""
+            title = "되돌리기 완료" if undo else "복원 완료"
+            message = "복원 전 내용으로 되돌렸습니다." if undo else "백업 내용으로 복원했습니다."
+        except Exception as exc:
+            print(f"[Backup] restore failed: {exc}", flush=True)
+            title, message = "복원 실패", "저장하지 못해 이전 내용을 그대로 두었습니다."
+            apply_backup_data(before)
+            try:
+                await store_backup_data()
+            except Exception as rollback_exc:
+                print(f"[Backup] rollback failed: {rollback_exc}", flush=True)
+                message = "저장하지 못했습니다. 앱을 다시 열어 내용을 확인해 주세요."
+        await reconcile_alarms("backup_restored")
+        rebuild_settings_view()
+        rebuild_interface()
+        show_backup_message(title, message)
+
+    def backup_button(label, color, on_click):
+        return ft.ElevatedButton(
+            label, on_click=on_click, bgcolor=color, color="white", expand=1, height=36,
+            style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
+        )
+
+    def build_backup_card():
+        controls = [
+            ft.Text("백업 · 복원", size=14, weight="bold", color="#1E3A8A"),
+            ft.Text("근무·메모·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#64748B"),
+            ft.Row([
+                backup_button("백업하기", "#2563EB", lambda e: page.run_task(save_backup_file)),
+                backup_button("복원하기", "#374151", lambda e: page.run_task(pick_backup_file)),
+            ], spacing=8),
+        ]
+        if restore_undo_state["value"]:
+            controls.append(ft.TextButton(
+                "마지막 복원 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#D93025"),
+            ))
+        return ft.Container(
+            content=ft.Column(controls, spacing=8, tight=True, horizontal_alignment="stretch"),
+            padding=12, bgcolor="#F8FAFC", border_radius=8, border=ft.Border.all(1, "#E2E8F0"),
+        )
+
     def rebuild_settings_view():
         today_key = datetime.now(KST).strftime("%Y-%m-%d")
         current_month_key = today_key[:7]
@@ -1569,6 +1756,7 @@ async def main(page: ft.Page):
                 bgcolor="#F8FAFC", border_radius=8,
                 border=ft.Border.all(1, "#E2E8F0"),
             ),
+            build_backup_card(),
             ft.Container(
                 content=ft.Row([
                     ft.Text("업데이트 확인", size=14, weight="bold", color="#1E3A8A"),
