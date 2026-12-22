@@ -34,7 +34,7 @@ from route_schedule import (
 
 from event_utils import (
     ALARM_LABELS, NO_ALARM, REPEAT_LABELS, delete_occurrence, describe_event, edit_event,
-    events_on, make_event, normalize_events,
+    calendar_titles, events_on, make_event, normalize_events,
 )
 from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm
 from alarm_models import AlarmSettings, SCHEMA_VERSION
@@ -434,6 +434,7 @@ async def main(page: ft.Page):
     # 기존보다 모바일 앱 느낌이 나도록 수정
     # ==========================================================
     CALENDAR_GRID_LINE_COLOR = "#D6D9DE"
+    CALENDAR_EVENT_LINE_HEIGHT = 13  # 달력 칸의 일정 한 줄 높이
 
     # 달력 최상단 요일 표시줄 (일~토)
     days_letters = ["일", "월", "화", "수", "목", "금", "토"]
@@ -2746,8 +2747,15 @@ async def main(page: ft.Page):
         # 매달 주 수로 새로 계산한다. 이전 달의 내용 높이가 최소 높이로 남지 않는다.
         cell_h = max(60, available_h / len(weeks))
         # 날짜 영역, 본문 패딩, 세 줄 간격과 하단 여유를 제외하고 네 줄에 동일하게 배분한다.
-        body_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
+        plain_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
         for week in weeks:
+            week_events = {
+                day: events_on(EVENT_LIST, date(current['year'], current['month'], day))
+                for day in week if day
+            }
+            # 일정이 있는 주는 모든 칸의 맨 아래에 일정 한 줄을 비워 근무 글자 높이를 맞춘다.
+            event_space = CALENDAR_EVENT_LINE_HEIGHT if any(week_events.values()) else 0
+            body_line_height = min(plain_line_height, (cell_h - 19 - event_space) / 4)
             week_row = ft.Row(alignment="spaceAround", spacing=0)
             for day in week:
                 if day == 0: week_row.controls.append(ft.Container(expand=1, height=cell_h, bgcolor="#FFFFFF", border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR)))
@@ -2840,7 +2848,6 @@ async def main(page: ft.Page):
                     memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
                     memo_control = ft.Text(memo_text, size=memo_size, color="black", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
                     memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=calendar_line_height)
-                    event_count = len(events_on(EVENT_LIST, date(current['year'], current['month'], day)))
                     is_today = (current['year'] == today_y and current['month'] == today_m and day == today_d)
                     date_labels = []
                     if holiday_name:
@@ -2870,22 +2877,39 @@ async def main(page: ft.Page):
                                          if departure_display is not None
                                          else [status_display, time_display, memo_display, None])
                         ], horizontal_alignment="stretch", spacing=0),
-                        left=1, right=1, top=19, bottom=6 if event_count else 0,
+                        left=1, right=1, top=19, bottom=event_space,
                     )
-                    # 개인 일정은 칸이 좁아 점으로만 표시한다(최대 3개). 내용은 날짜를 누르면 보인다.
-                    event_dots = ft.Container(
-                        content=ft.Row(
-                            [ft.Container(width=5, height=5, border_radius=3, bgcolor="#F59E0B")
-                             for _ in range(min(event_count, 3))],
-                            alignment="center", spacing=2,
-                        ),
-                        left=0, right=0, bottom=2, height=5,
+                    # 개인 일정은 메모(검정 글자)와 구분되게 주황 바탕의 작은 글자로 맨 아래에 쓴다.
+                    # 아래쪽에 비어 있는 근무 줄만큼 더 보여주고(최대 3개) 나머지는 +개수로 적는다.
+                    filled_lines = ([status, time_text, departure, memo_text] if departure_display is not None
+                                    else [status, time_text, memo_text, ""])
+                    free_lines = 0
+                    while free_lines < 4 and not filled_lines[3 - free_lines]:
+                        free_lines += 1
+                    event_titles, hidden_events = calendar_titles(week_events[day], min(3, 1 + free_lines))
+                    event_lines = []
+                    for index, title in enumerate(event_titles):
+                        extra = f"+{hidden_events}" if hidden_events and index == len(event_titles) - 1 else ""
+                        title_width = memo_width - (len(extra) * 5 + 1 if extra else 0)
+                        event_lines.append(ft.Container(
+                            content=ft.Row([
+                                ft.Text(title, size=fit_text_size(title, title_width, 8, 6.5), color="#9A3412",
+                                        no_wrap=True, max_lines=1, overflow=ft.TextOverflow.CLIP,
+                                        text_align="center", expand=True),
+                                *([ft.Text(extra, size=7, weight="bold", color="#9A3412", no_wrap=True)] if extra else []),
+                            ], spacing=1, vertical_alignment="center"),
+                            height=CALENDAR_EVENT_LINE_HEIGHT - 1, bgcolor="#FFEDD5", border_radius=2,
+                            padding=ft.Padding.symmetric(horizontal=1), clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                        ))
+                    event_strip = ft.Container(
+                        content=ft.Column(event_lines, spacing=1, tight=True, horizontal_alignment="stretch"),
+                        left=1, right=1, bottom=1,
                     )
                     day_box = ft.Container(content=ft.Stack([
                         ft.Container(bgcolor="#2563EB", height=16, left=0, right=0, top=0) if is_today else ft.Container(),
                         day_header,
                         day_body,
-                        *([event_dots] if event_count else []),
+                        *([event_strip] if event_lines else []),
                     ]), bgcolor="#FFF8D6" if is_today else "#FFFFFF", padding=0, border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR), border_radius=0, height=cell_h, expand=1, on_click=lambda e, dk=date_key: open_input_popup(dk))
                     week_row.controls.append(day_box)
             calendar_grid.controls.append(week_row)
