@@ -1658,9 +1658,53 @@ async def main(page: ft.Page):
             style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
         )
 
-    def build_backup_card():
+    # 설정 메뉴 팝업: 연차계산과 백업 복원은 메뉴를 눌렀을 때만 내용을 보여준다.
+    settings_menu_state = {"build": None}
+
+    def close_settings_menu_popup(e=None):
+        settings_menu_popup_layer.visible = False
+        page.update()
+
+    def refresh_settings_menu_popup():
+        settings_menu_popup_layer.content = make_full_width_sheet(
+            ft.Column([
+                *settings_menu_state["build"](),
+                ft.ElevatedButton("닫기", bgcolor="#64748B", color="white", on_click=close_settings_menu_popup),
+            ], spacing=10, tight=True, horizontal_alignment="stretch"),
+            top=45,
+        )
+
+    def open_settings_menu_popup(build):
+        settings_menu_state["build"] = build
+        refresh_settings_menu_popup()
+        settings_menu_popup_layer.visible = True
+        page.update()
+
+    def build_annual_leave_menu():
+        value = join_date_state["value"]
         controls = [
-            ft.Text("백업 · 복원", size=14, weight="bold", color="#1E3A8A"),
+            ft.Text("📅 연차계산", size=16, weight="bold", color="#1E3A8A"),
+            ft.Row([
+                ft.Text(f"입사일: {value.replace('-', '.') if value else '미설정'}", size=15, weight="bold", expand=True),
+                ft.ElevatedButton(
+                    "수정" if value else "입력", on_click=open_join_date_dialog,
+                    bgcolor="#2563EB", color="white", width=72, height=36,
+                    style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
+                ),
+            ], vertical_alignment="center", spacing=8),
+            ft.Text("입사일 기준 자동 계산 · 미설정 시 기본 15일", size=11, color="#64748B"),
+        ]
+        if join_date_message.value:
+            controls.append(join_date_message)
+        return controls
+
+    def open_annual_leave_menu(e=None):
+        join_date_message.value = ""
+        open_settings_menu_popup(build_annual_leave_menu)
+
+    def build_backup_menu():
+        controls = [
+            ft.Text("💾 백업 복원", size=16, weight="bold", color="#1E3A8A"),
             ft.Text("근무·메모·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#64748B"),
             ft.Row([
                 backup_button("백업하기", "#2563EB", lambda e: page.run_task(save_backup_file)),
@@ -1671,9 +1715,18 @@ async def main(page: ft.Page):
             controls.append(ft.TextButton(
                 "마지막 복원 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#D93025"),
             ))
+        return controls
+
+    def settings_menu_row(title, on_click, summary=None):
+        """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다."""
         return ft.Container(
-            content=ft.Column(controls, spacing=8, tight=True, horizontal_alignment="stretch"),
-            padding=12, bgcolor="#F8FAFC", border_radius=8, border=ft.Border.all(1, "#E2E8F0"),
+            content=ft.Row([
+                ft.Text(title, size=14, weight="bold", color="#1E3A8A", expand=True),
+                *([summary] if summary else []),
+                ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B"),
+            ], spacing=8, vertical_alignment="center"),
+            padding=14, bgcolor="#F8FAFC", border_radius=8,
+            border=ft.Border.all(1, "#E2E8F0"), on_click=on_click,
         )
 
     def rebuild_settings_view():
@@ -1715,56 +1768,15 @@ async def main(page: ft.Page):
                 ], spacing=8, tight=True, horizontal_alignment="stretch"),
                 padding=12, bgcolor="#F8FAFC", border_radius=8, border=ft.Border.all(1, "#E2E8F0"),
             ),
-            ft.Container(
-                content=ft.Row([
-                    ft.Text("🚌 노선지정", size=14, weight="bold", color="#1E3A8A"),
-                    ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#64748B"),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B"),
-                ], alignment="spaceBetween"),
-                padding=14, bgcolor="#F8FAFC", border_radius=8,
-                border=ft.Border.all(1, "#E2E8F0"), on_click=show_route_list,
+            settings_menu_row(
+                "🚌 노선지정", show_route_list,
+                ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#64748B"),
             ),
-            ft.Container(
-                content=ft.Row([
-                    ft.Text("⏰ 알람 설정", size=14, weight="bold", color="#1E3A8A"),
-                    alarm_settings_summary_text,
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B"),
-                ], alignment="spaceBetween"),
-                padding=14, bgcolor="#F8FAFC", border_radius=8,
-                border=ft.Border.all(1, "#E2E8F0"), on_click=open_alarm_settings_popup,
-            ),
-            ft.Container(
-                content=ft.Column([
-                    ft.Text("연차 계산 · 입사일", size=14, weight="bold", color="#1E3A8A"),
-                    ft.Row([
-                        ft.Text(
-                            f"입사일: {join_date_state['value'].replace('-', '.') if join_date_state['value'] else '미설정'}",
-                            size=13, weight="bold", color="black", expand=True, no_wrap=True,
-                            overflow=ft.TextOverflow.ELLIPSIS,
-                        ),
-                        ft.ElevatedButton(
-                            "수정" if join_date_state["value"] else "입력",
-                            on_click=open_join_date_dialog, bgcolor="#2563EB", color="white",
-                            width=64, height=32,
-                            style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
-                        ),
-                    ], alignment="spaceBetween", vertical_alignment="center", spacing=8),
-                    ft.Text("입사일 기준 자동 계산 · 미설정 시 기본 15일", size=10, color="#64748B"),
-                ] + ([join_date_message] if join_date_message.value else []),
-                spacing=3, tight=True, horizontal_alignment="stretch"),
-                padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-                bgcolor="#F8FAFC", border_radius=8,
-                border=ft.Border.all(1, "#E2E8F0"),
-            ),
-            build_backup_card(),
-            ft.Container(
-                content=ft.Row([
-                    ft.Text("업데이트 확인", size=14, weight="bold", color="#1E3A8A"),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B"),
-                ], alignment="spaceBetween"),
-                padding=14, bgcolor="#F8FAFC", border_radius=8,
-                border=ft.Border.all(1, "#E2E8F0"),
-                on_click=lambda e: page.run_task(check_for_update, page, url_launcher, True),
+            settings_menu_row("⏰ 알람 설정", open_alarm_settings_popup, alarm_settings_summary_text),
+            settings_menu_row("📅 연차계산", open_annual_leave_menu),
+            settings_menu_row("💾 백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
+            settings_menu_row(
+                "🔄 업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
             ),
             ft.Container(
                 content=ft.Text("by wjlee", size=10, color="#94A3B8", text_align="center"),
@@ -1772,6 +1784,8 @@ async def main(page: ft.Page):
                 padding=ft.Padding.only(top=8, bottom=4),
             ),
         ])
+        if settings_menu_popup_layer.visible:
+            refresh_settings_menu_popup()
         refresh_alarm_controls()
         page.update()
 
@@ -2447,6 +2461,7 @@ async def main(page: ft.Page):
     driver_list_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     alarm_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     route_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    settings_menu_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
     # 매월 유동적으로 변하는 자동 만근 일수 계산 로직
     def get_mangeun_target():
         try:
@@ -3372,6 +3387,7 @@ async def main(page: ft.Page):
                 driver_list_popup_layer,
                 alarm_settings_popup_layer,
                 route_settings_popup_layer,
+                settings_menu_popup_layer,
             ],
             expand=True,
         )
@@ -3404,7 +3420,7 @@ async def main(page: ft.Page):
             popup_layer, value_picker_popup_layer, mangeun_popup_layer,
             pattern_popup_layer, pattern_name_popup_layer, reset_confirm_popup_layer,
             status_picker_popup_layer, driver_list_popup_layer,
-            alarm_settings_popup_layer,
+            alarm_settings_popup_layer, settings_menu_popup_layer,
         ]
         for layer in open_popups:
             if layer.visible:

@@ -154,6 +154,18 @@ class CalendarRegressionTests(unittest.TestCase):
         resumed = source.split("async def handle_app_lifecycle(e):")[1]
         self.assertLess(resumed.index("rebuild_interface()"), resumed.index("await reconcile_alarms("))
 
+    def test_settings_menus_share_one_row_style_in_order(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        view = source.split("def rebuild_settings_view():")[1].split("contact_edit_dialog =")[0]
+        titles = ["노선지정", "알람 설정", "연차계산", "백업 복원", "업데이트확인"]
+        positions = [view.index(title) for title in titles]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(view.count("settings_menu_row("), len(titles))
+        self.assertNotIn("입사일", view)
+        # 뒤로가기를 누르면 메뉴 팝업이 먼저 닫혀야 한다.
+        popups = source.split("open_popups = [")[1].split("]")[0]
+        self.assertIn("settings_menu_popup_layer", popups)
+
 
 if __name__ == "__main__":
     unittest.main()
