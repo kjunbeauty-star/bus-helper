@@ -3438,14 +3438,16 @@ async def main(page: ft.Page):
         page.update()
 
     page.on_resize = lambda e: rebuild_interface()
-    await reconcile_alarms("app_start")
     async def handle_app_lifecycle(e):
         if e.state not in (ft.AppLifecycleState.SHOW, ft.AppLifecycleState.RESUME):
             return
-        await reconcile_alarms("app_resumed")
         rebuild_interface()
+        await reconcile_alarms("app_resumed")
 
+    # 화면을 먼저 그린다. 알람 모듈이 응답하지 않으면 reconcile_alarms가 10초까지
+    # 기다릴 수 있으므로 화면 표시가 그 결과를 기다리면 안 된다.
     change_tab("달력"); rebuild_interface()
+    page.run_task(reconcile_alarms, "app_start")
     page.run_task(sync_online_holidays)
     if is_native_android:
         page.run_task(check_for_update, page, url_launcher)

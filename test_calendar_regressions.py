@@ -145,6 +145,15 @@ class CalendarRegressionTests(unittest.TestCase):
             self.assertEqual(state["edited"], expected, field)
 
 
+    def test_calendar_is_drawn_without_waiting_for_alarm_module(self):
+        # 알람 모듈이 없으면 응답 대기가 10초 걸린다. 그동안 달력이 비어 있으면 안 된다.
+        source = Path("main.py").read_text(encoding="utf-8")
+        draw = source.index('change_tab("달력"); rebuild_interface()')
+        self.assertLess(draw, source.index('page.run_task(reconcile_alarms, "app_start")'))
+        self.assertNotIn('await reconcile_alarms("app_start")', source)
+        resumed = source.split("async def handle_app_lifecycle(e):")[1]
+        self.assertLess(resumed.index("rebuild_interface()"), resumed.index("await reconcile_alarms("))
+
 
 if __name__ == "__main__":
     unittest.main()

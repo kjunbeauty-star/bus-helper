@@ -1,7 +1,7 @@
 [tool.flet]
 product = "버스캘린더"
-artifact = "BusCalendar_MJSE_V1"
-build_number = 21
+artifact = "BusCalendar_MJSE_V2"
+build_number = 22
 dev_packages = { work-alarm = "extensions/work_alarm" }
 
 # APK에 넣지 않을 파일. 이름이 정확히 일치해야 하며 *.py 같은 묶음 표기는 지원되지 않는다.
@@ -12,8 +12,11 @@ exclude = [
     ".git",
     ".gitignore",
     ".preview_runtime",
+    "History.md",
+    "flutter_pubspec.lock",
     "__pycache__",
     "apk 파일네임 지정위치.png",
+    "build_apk.py",
     "build_env",
     "build_verbose.log",
     "bus_helper.db",
@@ -25,6 +28,7 @@ exclude = [
     "test_alarm_stage5_integration.py",
     "test_app_update.py",
     "test_backup_utils.py",
+    "test_build_apk.py",
     "test_calendar_changes.py",
     "test_calendar_regressions.py",
     "test_company_selection_state.py",
@@ -52,7 +56,7 @@ exclude = [
 
 [project]
 name = "busdrivehelper"
-version = "1.1.5"
+version = "2.0.0"
 
 [tool.flet.android]
 dependencies = [

@@ -1,0 +1,51 @@
+from pathlib import Path
+import tempfile
+import unittest
+
+from build_apk import clear_moved_cache
+
+
+class MovedProjectTests(unittest.TestCase):
+    def test_cache_is_cleared_only_when_project_moved(self):
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder)
+
+            def fill():
+                for name in ("flutter", ".hash", "previous_apk", "diagnostics"):
+                    (build / name).mkdir(exist_ok=True)
+                    (build / name / "file.txt").write_text("x")
+
+            fill()
+            self.assertTrue(clear_moved_cache(build, r"C:\새 위치"))
+            self.assertFalse((build / "flutter").exists())
+            self.assertFalse((build / ".hash").exists())
+            self.assertTrue((build / "previous_apk" / "file.txt").exists())
+            self.assertTrue((build / "diagnostics" / "file.txt").exists())
+
+            fill()
+            self.assertFalse(clear_moved_cache(build, r"C:\새 위치"))
+            self.assertTrue((build / "flutter").exists())
+            self.assertTrue(clear_moved_cache(build, r"C:\또 다른 위치"))
+            self.assertFalse((build / "flutter").exists())
+
+    def test_locked_file_stops_the_build_and_is_retried_next_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            build = Path(folder)
+            (build / "flutter").mkdir()
+            locked = build / "flutter" / "tool.jar"
+            locked.write_text("x")
+            with locked.open(), self.assertRaises(OSError):
+                clear_moved_cache(build, "A")
+            self.assertFalse((build / ".project_path").exists())
+            self.assertTrue(clear_moved_cache(build, "A"))
+            self.assertFalse(locked.exists())
+
+    def test_flutter_lock_matches_pinned_jni_and_has_no_local_path(self):
+        lock = Path("flutter_pubspec.lock").read_text(encoding="utf-8")
+        self.assertRegex(lock, r'(?s)  jni:\n.*?version: "1\.0\.3"')
+        self.assertRegex(lock, r'(?s)  jni_flutter:\n.*?version: "1\.0\.\d+"')
+        self.assertNotIn("Users", lock)
+
+
+if __name__ == "__main__":
+    unittest.main()
