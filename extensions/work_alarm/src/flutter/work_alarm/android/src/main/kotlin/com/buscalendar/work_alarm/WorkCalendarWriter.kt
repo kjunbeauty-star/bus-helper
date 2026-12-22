@@ -83,10 +83,12 @@ internal class WorkCalendarWriter(private val context: Context) {
         require(calendar["id"] == calendarId) { "work calendar changed" }
         val own = ownEvents(calendarId).map { it["id"] as String }.toSet()
 
+        val colors = eventColors(calendar["account"] as String)
+
         val operations = ArrayList<ContentProviderOperation>()
         for (entry in inserts) {
             operations.add(
-                fill(ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI), entry)
+                fill(ContentProviderOperation.newInsert(CalendarContract.Events.CONTENT_URI), entry, colors)
                     .withValue(CalendarContract.Events.CALENDAR_ID, calendarId.toLong())
                     .withValue(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE)
                     .build(),
@@ -95,7 +97,7 @@ internal class WorkCalendarWriter(private val context: Context) {
         for (entry in updates) {
             val id = entry["id"].toString()
             require(own.contains(id)) { "not an app event" }
-            operations.add(fill(ContentProviderOperation.newUpdate(eventUri(id)), entry).build())
+            operations.add(fill(ContentProviderOperation.newUpdate(eventUri(id)), entry, colors).build())
         }
         for (id in deletes) {
             require(own.contains(id)) { "not an app event" }
@@ -108,12 +110,29 @@ internal class WorkCalendarWriter(private val context: Context) {
         return operations.size
     }
 
+    /** 이 계정에서 쓸 수 있는 일정 색 번호. 없는 번호를 쓰면 안드로이드가 저장 전체를 거부한다. */
+    private fun eventColors(account: String): Set<String> {
+        val selection = "${CalendarContract.Colors.ACCOUNT_NAME}=? AND " +
+            "${CalendarContract.Colors.ACCOUNT_TYPE}=? AND ${CalendarContract.Colors.COLOR_TYPE}=?"
+        val arguments = arrayOf(account, "com.google", CalendarContract.Colors.TYPE_EVENT.toString())
+        val keys = mutableSetOf<String>()
+        context.contentResolver.query(
+            CalendarContract.Colors.CONTENT_URI, arrayOf(CalendarContract.Colors.COLOR_KEY),
+            selection, arguments, null,
+        )?.use { while (it.moveToNext()) keys.add(it.getString(0).orEmpty()) }
+        return keys
+    }
+
     private fun eventUri(id: String) =
         ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id.toLong())
 
-    private fun fill(builder: ContentProviderOperation.Builder, entry: Map<*, *>): ContentProviderOperation.Builder {
+    private fun fill(
+        builder: ContentProviderOperation.Builder, entry: Map<*, *>, colors: Set<String>,
+    ): ContentProviderOperation.Builder {
         val description = entry["description"].toString()
         require(description.contains(MARKER)) { "app marker is required" }
+        val color = entry["color"]?.toString().orEmpty()
+        if (color in colors) builder.withValue(CalendarContract.Events.EVENT_COLOR_KEY, color)
         return builder
             .withValue(CalendarContract.Events.TITLE, entry["title"].toString())
             .withValue(CalendarContract.Events.DESCRIPTION, description)

@@ -12,6 +12,11 @@ import re
 CALENDAR_NAME = "버스근무"
 _MARKER = re.compile(r"\[버스캘린더:(\d{4}-\d{2}-\d{2}):([0-9a-f]{8})\]")
 _DAY_MS = 86_400_000
+# 구글 일정 색 번호. 버스캘린더 달력의 글자색과 비슷한 색을 고른다.
+_BLUE, _PURPLE, _RED, _GREEN, _ORANGE, _TEAL = "9", "3", "11", "10", "6", "7"
+_COLORS = {"오전": _BLUE, "오후": _PURPLE, "휴무": _RED, "전일": _GREEN, "근무": _GREEN,
+           "월차": _ORANGE, "연차": _ORANGE, "휴가": _ORANGE, "병가": _ORANGE,
+           "교육": _TEAL, "조퇴": _TEAL, "대체근무": _TEAL}
 
 
 def normalize_export_settings(raw):
@@ -50,11 +55,13 @@ def build_entry(day_key, info, departure=""):
     ) if part)
     lines = [*([details] if details else []), "버스캘린더가 넣은 근무입니다. 수정은 버스캘린더에서 하세요."]
     body = "\n".join(lines)
-    check = hashlib.sha256(f"{title}\n{body}".encode("utf-8")).hexdigest()[:8]
+    color = _COLORS.get(status, "")
+    # 색도 확인값에 넣어, 색 없이 올라간 예전 일정도 다음 반영 때 색이 들어가게 한다.
+    check = hashlib.sha256(f"{title}\n{body}\n{color}".encode("utf-8")).hexdigest()[:8]
     begin = _day_begin(day_key)
     return {
         "title": title, "description": f"{body}\n[버스캘린더:{day_key}:{check}]",
-        "begin": begin, "end": begin + _DAY_MS,
+        "begin": begin, "end": begin + _DAY_MS, "color": color,
     }
 
 

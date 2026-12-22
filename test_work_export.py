@@ -30,6 +30,12 @@ class EntryTests(unittest.TestCase):
         self.assertNotIn("첫탕", entry["description"])
         self.assertIsNone(build_entry("2026-12-26", {"status": ""}))
 
+    def test_shifts_have_different_colors(self):
+        colors = [build_entry("2026-12-24", {**MORNING, "status": status})["color"]
+                  for status in ("오전", "오후", "휴무", "연차", "교육")]
+        self.assertEqual(colors, ["9", "3", "11", "6", "7"])
+        self.assertEqual(build_entry("2026-12-24", {"status": "기타"})["color"], "")
+
     def test_window_and_settings(self):
         self.assertEqual(export_window(date(2026, 12, 31)), (FIRST, LAST))
         self.assertEqual(export_window(date(2027, 1, 1)), (date(2026, 12, 1), date(2027, 4, 30)))
@@ -56,6 +62,10 @@ class PlanTests(unittest.TestCase):
     def test_reformatted_description_does_not_cause_endless_updates(self):
         event = stored(self.entry, description=self.entry["description"].replace("\n", "<br>"))
         self.assertEqual(change_count(self.plan(event)), 0)
+
+    def test_events_exported_before_colors_get_updated_once(self):
+        old = stored(self.entry, description="[버스캘린더:2026-12-24:00000000]")
+        self.assertEqual(self.plan(old)["updates"], [{**self.entry, "id": "1"}])
 
     def test_changed_work_or_edit_in_google_is_restored(self):
         changed = build_entry("2026-12-24", {**MORNING, "start_time": "05:30"}, "송도차고지")
