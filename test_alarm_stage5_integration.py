@@ -22,7 +22,7 @@ class AlarmStage5IntegrationTests(unittest.TestCase):
     def test_settings_show_required_diagnostics_and_test_action(self):
         for label in (
             "알람 사용", "오전근무", "오후근무", "알림 권한",
-            "정확한 알람 권한", "지금 울려보기", "현재 알람 끄기", "마지막 동기화",
+            "정확한 알람 권한", "테스트 알람", "run_task(run_test_alarm)", "run_task(stop_alarm_now)", "마지막 동기화",
             "예약된 알람", "현재 울리는 알람",
         ):
             self.assertIn(label, MAIN)

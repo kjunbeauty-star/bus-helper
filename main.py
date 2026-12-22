@@ -1,6 +1,6 @@
 # ==========================================
 # [앱 이름: 버스캘린더]
-# 현재 배포 버전: V1.1.3 (업데이트 알림)
+# 버전은 pyproject.toml의 version 한 곳에서만 관리
 # ==========================================
 
 import os
@@ -1966,6 +1966,7 @@ async def main(page: ft.Page):
             date_first_trip_text.color = "#D93025"
 
     def select_date_route(route_id, continue_to_order=False):
+        pending_status_state["edited"] = True
         date_route_state["route_id"] = route_id
         route = selected_date_route()
         date_route_state["route_number"] = route["route_number"] if route else ""
@@ -2178,6 +2179,8 @@ async def main(page: ft.Page):
         page.update()
 
     def apply_value_selection(field, value):
+        if field != "mangeun":
+            pending_status_state["edited"] = True
         if field == "hour":
             selected_time_state["hour"] = int(value) if value != "" else None
             hour_display_box.content.value = value if value != "" else "시간"
@@ -2441,7 +2444,7 @@ async def main(page: ft.Page):
             return result
         p_status = get_pattern_status(date_key)
         if p_status:
-            return {"status": p_status, "start_time": "", "order_no": ""}
+            return {"status": p_status, "start_time": "", "order_no": "", "memo": DATE_MEMOS.get(date_key, "")}
         return {"status": "", "start_time": "", "order_no": ""}
 
     def clear_expired_date_alarms(now=None):
@@ -2660,7 +2663,8 @@ async def main(page: ft.Page):
     # 날짜 다이얼로그 호출 및 휠 스크롤 시간 초기화 매칭 함수
     # 🔧 근무변경 메뉴에서 고를 수 있는 상태 목록
     STATUS_OPTIONS = ["변경없음", "직접입력", "월차", "연차", "휴무", "오전", "오후", "교육", "휴가", "조퇴", "병가", "대체근무"]
-    pending_status_state = {"value": ""}
+    # edited: 팝업을 연 뒤 근무·노선·시간·순번 중 하나라도 직접 골랐는지 여부
+    pending_status_state = {"value": "", "edited": False}
     current_status_display = ft.Text("미설정", size=16, weight="bold", color="grey")
     custom_status_field = ft.TextField(cursor_width=1, label="근무 상태 직접입력", height=44, text_size=14)
 
@@ -2670,6 +2674,7 @@ async def main(page: ft.Page):
 
     def apply_status_selection(value):
         pending_status_state["value"] = value
+        pending_status_state["edited"] = True
         current_status_display.value = f"현재설정: {value}" if value else "현재설정: 미설정"
         current_status_display.color = status_color(value) if value else "grey"
         refresh_date_first_trip()
@@ -2762,6 +2767,7 @@ async def main(page: ft.Page):
         )
         existing_status = day_info.get("status", "")
         pending_status_state["value"] = existing_status
+        pending_status_state["edited"] = False
         current_status_display.value = f"현재설정: {existing_status}" if existing_status else "현재설정: 미설정"
         current_status_display.color = status_color(existing_status) if existing_status else "grey"
         order_value_state["value"] = str(current_order) if current_order else ""
@@ -2803,7 +2809,15 @@ async def main(page: ft.Page):
         else:
             DATE_MEMOS.pop(target_date, None)
         status_value = pending_status_state["value"]
-        if not status_value:
+        # 반복 패턴 날짜에서 메모만 바꾼 경우 근무는 저장하지 않는다.
+        # 저장하면 그날 근무가 고정되어 이후 패턴 변경을 따라가지 못한다.
+        follows_pattern = (
+            target_date not in USER_SCHEDULES
+            and not pending_status_state.get("edited")
+            and (date_alarm_dropdown.value or "default") == "default"
+            and status_value == get_pattern_status(target_date)
+        )
+        if not status_value or follows_pattern:
             page.run_task(save_all_to_client_storage); page.run_task(reconcile_alarms, "schedule_saved"); popup_layer.visible = False; rebuild_interface(); return
         h, m = selected_time_state["hour"], selected_time_state["minute"]
         final_time = f"{h:02d}:{m:02d}" if (status_value != "휴무" and h is not None and m is not None) else ""

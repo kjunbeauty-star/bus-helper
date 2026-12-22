@@ -91,6 +91,60 @@ class CalendarRegressionTests(unittest.TestCase):
                     self.assertTrue(any(args[-1] == "schedule_saved" for args in tasks))
                     self.assertFalse(scope["popup_layer"].visible)
 
+    def save_day(self, *, saved=None, edited=False, alarm="default", memo="병원 14시"):
+        key = "2026-12-25"
+        pattern = {"value": "오전"}
+        scope = dict(
+            current={"selected_date": key}, USER_SCHEDULES=dict(saved or {}), DATE_MEMOS={},
+            page=NS(run_task=lambda *args: None, update=lambda: None),
+            save_all_to_client_storage=None, reconcile_alarms=None,
+            popup_layer=NS(visible=True), rebuild_interface=lambda: None,
+            memo_field=NS(value=memo),
+            pending_status_state={"value": "오전", "edited": edited},
+            selected_time_state={"hour": None, "minute": None},
+            date_alarm_dropdown=NS(value=alarm),
+            selected_date_route=lambda: {"id": "r1", "route_number": "76"},
+            order_value_state={"value": ""}, date_route_state={"override": False},
+            get_pattern_status=lambda _: pattern["value"],
+        )
+        handler("select_status_and_save", scope)("저장")
+        return key, pattern, scope, handler("get_effective_day_info", scope)
+
+    def test_memo_only_save_keeps_following_pattern(self):
+        key, pattern, scope, getter = self.save_day()
+        self.assertEqual(scope["USER_SCHEDULES"], {})
+        self.assertFalse(scope["popup_layer"].visible)
+        self.assertEqual(getter(key)["memo"], "병원 14시")  # 알람 화면에도 전달된다.
+        pattern["value"] = "휴무"
+        self.assertEqual(getter(key)["status"], "휴무")
+
+    def test_explicit_choices_still_pin_the_day(self):
+        saved = {"2026-12-25": {"status": "오전"}}
+        for options in ({"edited": True}, {"alarm": "off"}, {"saved": saved}):
+            with self.subTest(options=options):
+                key, pattern, scope, getter = self.save_day(**options)
+                pattern["value"] = "휴무"
+                self.assertEqual(getter(key)["status"], "오전")
+                self.assertIn("alarm_mode", scope["USER_SCHEDULES"][key])
+
+    def test_user_choices_mark_day_as_edited_but_monthly_target_does_not(self):
+        control = lambda: NS(content=NS(value="", color=""))
+        for field, expected in (("hour", True), ("minute", True), ("order", True), ("mangeun", False)):
+            state = {"value": "오전", "edited": False}
+            scope = dict(
+                pending_status_state=state, selected_time_state={}, order_value_state={},
+                date_route_state={}, MANGEUN_TARGETS={}, current={"year": 2026, "month": 12},
+                hour_display_box=control(), minute_display_box=control(),
+                order_display_box=control(), mangeun_display_box=control(),
+                value_picker_popup_layer=NS(), mangeun_popup_layer=NS(),
+                page=NS(run_task=lambda *a: None, update=lambda: None),
+                save_all_to_client_storage=None, rebuild_interface=lambda: None,
+                refresh_date_first_trip=lambda **k: None, update_date_alarm_ui=lambda: None,
+            )
+            handler("apply_value_selection", scope)(field, "20")
+            self.assertEqual(state["edited"], expected, field)
+
+
 
 if __name__ == "__main__":
     unittest.main()

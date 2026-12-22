@@ -1,12 +1,57 @@
 [tool.flet]
 product = "버스캘린더"
 artifact = "BusCalendar_MJSE_V1"
-build_number = 20
+build_number = 21
 dev_packages = { work-alarm = "extensions/work_alarm" }
+
+# APK에 넣지 않을 파일. 이름이 정확히 일치해야 하며 *.py 같은 묶음 표기는 지원되지 않는다.
+# 최상위에 파일을 새로 만들면 test_package_contents.py가 빠진 항목을 알려준다.
+[tool.flet.app]
+exclude = [
+    ".flet",
+    ".git",
+    ".gitignore",
+    ".preview_runtime",
+    "__pycache__",
+    "apk 파일네임 지정위치.png",
+    "build_env",
+    "build_verbose.log",
+    "bus_helper.db",
+    "bus_schedule.db",
+    "extensions",
+    "files.zip",
+    "main_6시까지backup.py",
+    "test_alarm_logic.py",
+    "test_alarm_stage5_integration.py",
+    "test_app_update.py",
+    "test_calendar_changes.py",
+    "test_calendar_regressions.py",
+    "test_company_selection_state.py",
+    "test_data_utils.py",
+    "test_holiday_sync.py",
+    "test_lunar_utils.py",
+    "test_mkse_company_route_flow.py",
+    "test_package_contents.py",
+    "test_pattern_utils.py",
+    "test_route_models.py",
+    "test_route_schedule.py",
+    "test_work_alarm_android_stage3.py",
+    "test_work_alarm_android_stage4.py",
+    "test_work_alarm_android_stage5.py",
+    "test_work_alarm_service.py",
+    "verification",
+    "미추홀제물포첫탕시간표.xlsx",
+    "버스기사도우미_기획서_v0.8.docx",
+    "버스기사도우미_기획서_v0.8.pdf",
+    "버스기사도우미_기획서_v0.8.txt",
+    "버스캘린더 버전정보.txt",
+    "버스캘린더알람구현계획.docx",
+    "업데이트다운로드방법.png",
+]
 
 [project]
 name = "busdrivehelper"
-version = "1.1.2"
+version = "1.1.5"
 
 [tool.flet.android]
 dependencies = [
