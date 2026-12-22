@@ -46,11 +46,11 @@ def build_entry(day_key, info, departure=""):
     if not status:
         return None
     start_time = "" if status == "휴무" else str(info.get("start_time") or "").strip()
-    order_no = str(info.get("order_no") or "").strip() if start_time else ""
     route = str(info.get("route_number") or "").strip() if start_time else ""
-    title = f"{status} {start_time}".strip() + (f" ({order_no}번)" if order_no else "")
+    # 오전·오후는 색으로 구분하므로 시간만 적는다. 시간이 없거나 다른 근무면 이름을 남긴다.
+    title = start_time if start_time and status in ("오전", "오후") else f"{status} {start_time}".strip()
     details = " · ".join(part for part in (
-        f"첫탕 {start_time}" if start_time else "", f"{order_no}번" if order_no else "",
+        f"첫탕 {start_time}" if start_time else "",
         departure if start_time else "", f"{route}번 노선" if route else "",
     ) if part)
     lines = [*([details] if details else []), "버스캘린더가 넣은 근무입니다. 수정은 버스캘린더에서 하세요."]

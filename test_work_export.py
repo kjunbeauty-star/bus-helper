@@ -19,8 +19,9 @@ def stored(entry, event_id="1", **changes):
 class EntryTests(unittest.TestCase):
     def test_work_day_has_first_trip_but_never_the_memo(self):
         entry = build_entry("2026-12-24", MORNING, "송도차고지")
-        self.assertEqual(entry["title"], "오전 05:21 (3번)")
-        self.assertTrue(entry["description"].startswith("첫탕 05:21 · 3번 · 송도차고지 · 76번 노선\n"))
+        self.assertEqual(entry["title"], "05:21")
+        self.assertTrue(entry["description"].startswith("첫탕 05:21 · 송도차고지 · 76번 노선\n"))
+        self.assertNotIn("3번", entry["description"])
         self.assertNotIn("비밀", str(entry))
         self.assertEqual(entry["end"] - entry["begin"], 86_400_000)
 
@@ -29,6 +30,11 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(entry["title"], "휴무")
         self.assertNotIn("첫탕", entry["description"])
         self.assertIsNone(build_entry("2026-12-26", {"status": ""}))
+
+    def test_name_stays_when_time_alone_is_not_enough(self):
+        titles = [build_entry("2026-12-24", info)["title"] for info in (
+            {"status": "오후"}, {**MORNING, "status": "대체근무"}, {"status": "연차"})]
+        self.assertEqual(titles, ["오후", "대체근무 05:21", "연차"])
 
     def test_shifts_have_different_colors(self):
         colors = [build_entry("2026-12-24", {**MORNING, "status": status})["color"]
