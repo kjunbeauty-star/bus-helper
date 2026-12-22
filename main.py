@@ -3181,8 +3181,8 @@ async def main(page: ft.Page):
         rebuild_interface()
         open_event_popup(message)
 
-    async def warn_if_event_alarm_blocked():
-        """일정 알람을 켰는데 휴대폰 권한이 없으면 울리지 않으므로 바로 알려준다."""
+    async def warn_if_alarm_blocked(lead=""):
+        """알람을 예약해야 하는데 휴대폰 권한이 없으면 조용히 안 울리므로 바로 알려준다."""
         if alarm_service is None:
             return
         await refresh_alarm_status()
@@ -3195,7 +3195,7 @@ async def main(page: ft.Page):
 
         page.show_dialog(ft.AlertDialog(
             title=ft.Text("알람 권한이 필요합니다", size=16, weight="bold", color="#1E3A8A"),
-            content=ft.Text("일정은 저장했습니다. 알람이 울리려면 알림 권한과 정확한 알람 권한을 허용해 주세요.", size=13),
+            content=ft.Text(f"{lead}지금은 알람이 울리지 않습니다. 알람 설정에서 알림 권한과 정확한 알람 권한을 허용해 주세요.", size=13),
             actions=[
                 ft.TextButton("나중에", on_click=lambda e: page.pop_dialog()),
                 ft.TextButton("알람 설정 열기", on_click=open_settings),
@@ -3261,7 +3261,7 @@ async def main(page: ft.Page):
                 f"{saved['date'].replace('-', '.')} 일정으로 저장했습니다." if moved else "저장했습니다.",
             )
             if saved["alarm"] != NO_ALARM:
-                page.run_task(warn_if_event_alarm_blocked)
+                page.run_task(warn_if_alarm_blocked, "일정은 저장했습니다. ")
 
         repeating_edit = event is not None and event["repeat"] != "none"
         show_event_view("form", [
@@ -3726,7 +3726,13 @@ async def main(page: ft.Page):
     # 화면을 먼저 그린다. 알람 모듈이 응답하지 않으면 reconcile_alarms가 10초까지
     # 기다릴 수 있으므로 화면 표시가 그 결과를 기다리면 안 된다.
     change_tab("달력"); rebuild_interface()
-    page.run_task(reconcile_alarms, "app_start")
+    async def sync_alarms_on_start():
+        await reconcile_alarms("app_start")
+        # 근무 알람을 켰거나 알람 있는 일정이 있을 때만 권한을 확인한다.
+        if alarm_settings_state["enabled"] or any(event["alarm"] != NO_ALARM for event in EVENT_LIST):
+            await warn_if_alarm_blocked()
+
+    page.run_task(sync_alarms_on_start)
     page.run_task(sync_online_holidays)
     if is_native_android:
         page.run_task(check_for_update, page, url_launcher)

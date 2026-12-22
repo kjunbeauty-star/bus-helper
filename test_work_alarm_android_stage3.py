@@ -24,7 +24,12 @@ class WorkAlarmAndroidStage3Tests(unittest.TestCase):
         xml = manifest_path.read_text(encoding="utf-8")
         self.assertEqual(root.tag, "manifest")
         self.assertIn("android.permission.RECEIVE_BOOT_COMPLETED", xml)
-        self.assertIn("android.permission.SCHEDULE_EXACT_ALARM", xml)
+        # 업데이트할 때 꺼질 수 있는 권한은 Android 12까지만, 이후는 항상 켜진 권한을 쓴다.
+        name = "{http://schemas.android.com/apk/res/android}name"
+        max_sdk = "{http://schemas.android.com/apk/res/android}maxSdkVersion"
+        permissions = {item.get(name): item.get(max_sdk) for item in root.iter("uses-permission")}
+        self.assertEqual(permissions["android.permission.SCHEDULE_EXACT_ALARM"], "32")
+        self.assertIsNone(permissions["android.permission.USE_EXACT_ALARM"])
         self.assertIn("com.buscalendar.work_alarm.BootReceiver", xml)
 
     def test_boot_receiver_only_restores_future_reservations(self):

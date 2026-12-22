@@ -149,8 +149,8 @@ class CalendarRegressionTests(unittest.TestCase):
         # 알람 모듈이 없으면 응답 대기가 10초 걸린다. 그동안 달력이 비어 있으면 안 된다.
         source = Path("main.py").read_text(encoding="utf-8")
         draw = source.index('change_tab("달력"); rebuild_interface()')
-        self.assertLess(draw, source.index('page.run_task(reconcile_alarms, "app_start")'))
-        self.assertNotIn('await reconcile_alarms("app_start")', source)
+        self.assertLess(draw, source.index("page.run_task(sync_alarms_on_start)"))
+        self.assertNotIn("await sync_alarms_on_start()", source)
         resumed = source.split("async def handle_app_lifecycle(e):")[1]
         self.assertLess(resumed.index("rebuild_interface()"), resumed.index("await reconcile_alarms("))
 
