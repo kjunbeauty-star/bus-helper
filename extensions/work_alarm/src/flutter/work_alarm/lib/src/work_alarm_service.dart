@@ -89,6 +89,24 @@ class WorkAlarmServiceControl extends FletService {
           return await _invokeNativeMap("testAlarm");
         }
         return {"started": false, "reason": "android_only"};
+      case "request_calendar_permission":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("requestCalendarPermission");
+        }
+        return {"granted": false};
+      case "open_app_settings":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("openAppSettings");
+        }
+        return {"opened": false};
+      case "read_device_calendar":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("readDeviceCalendar", {
+            "begin": args is Map ? args["begin"] : null,
+            "end": args is Map ? args["end"] : null,
+          });
+        }
+        return {"granted": false};
       default:
         throw UnsupportedError("Unknown WorkAlarmService method: $name");
     }

@@ -38,3 +38,16 @@ class WorkAlarmService(ft.Service):
 
     async def test_alarm(self) -> dict[str, Any]:
         return await self._invoke_method("test_alarm")
+
+    async def request_calendar_permission(self) -> dict[str, Any]:
+        # 사용자가 권한 창에서 고를 때까지 기다린다.
+        return await self._invoke_method("request_calendar_permission", timeout=300)
+
+    async def open_app_settings(self) -> dict[str, Any]:
+        return await self._invoke_method("open_app_settings")
+
+    async def read_device_calendar(self, begin: int, end: int) -> dict[str, Any]:
+        """[begin, end) 밀리초 구간의 휴대폰 캘린더 목록과 일정을 읽는다."""
+        return await self._invoke_method(
+            "read_device_calendar", {"begin": begin, "end": end}, timeout=30,
+        )

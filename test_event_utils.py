@@ -4,7 +4,7 @@ import unittest
 from alarm_logic import MAX_ALARMS, add_event_alarms, build_desired_alarms
 from alarm_models import AlarmEntry, AlarmSettings
 from event_utils import (
-    calendar_titles,
+    calendar_lines,
     delete_occurrence, describe_event, edit_event, events_on, make_event, normalize_events,
     occurs_on, parse_date_input, parse_time_input,
 )
@@ -59,12 +59,12 @@ class RepeatTests(unittest.TestCase):
                   for t, time in (("b", "1400"), ("a", "0900"), ("종일", ""))]
         self.assertEqual([e["title"] for e in events_on(events, date(2026, 12, 22))], ["종일", "a", "b"])
 
-    def test_calendar_titles_puts_daily_events_last(self):
+    def test_calendar_lines_puts_daily_events_last(self):
         events = [{"title": "약", "repeat": "daily"}, {"title": "치과", "repeat": "none"},
                   {"title": "동호회", "repeat": "biweekly"}]
-        self.assertEqual(calendar_titles(events, 1), (["치과"], 2))
-        self.assertEqual(calendar_titles(events, 3), (["치과", "동호회", "약"], 0))
-        self.assertEqual(calendar_titles([], 1), ([], 0))
+        self.assertEqual(calendar_lines(events, 1), (events[1:2], 2))
+        self.assertEqual(calendar_lines(events, 3), ([events[1], events[2], events[0]], 0))
+        self.assertEqual(calendar_lines([], 1), ([], 0))
 
 
 class InputTests(unittest.TestCase):

@@ -6,7 +6,7 @@ import unittest
 ROOT = Path(__file__).parent
 PACKAGED = {
     "alarm_logic.py", "alarm_models.py", "annual_leave.py", "app_update.py", "assets",
-    "backup_utils.py", "event_utils.py",
+    "backup_utils.py", "device_calendar.py", "event_utils.py",
     "data_utils.py", "favicon.png", "holiday_sync.py", "lunar_utils.py", "main.py",
     "pattern_utils.py", "pyproject.toml", "requirements.txt", "route_models.py",
     "route_schedule.py",

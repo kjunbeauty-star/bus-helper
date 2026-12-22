@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.app.ActivityCompat
@@ -31,6 +33,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
     private var notificationPermissionResult: MethodChannel.Result? = null
     private var exactAlarmSettingsResult: MethodChannel.Result? = null
     private var fullScreenSettingsResult: MethodChannel.Result? = null
+    private var calendarPermissionResult: MethodChannel.Result? = null
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         context = binding.applicationContext
@@ -77,6 +80,9 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "cancelAll" -> result.success(cancelAll())
                 "stopRinging" -> result.success(stopRinging())
                 "testAlarm" -> result.success(testAlarm())
+                "requestCalendarPermission" -> requestCalendarPermission(result)
+                "openAppSettings" -> result.success(openAppSettings())
+                "readDeviceCalendar" -> readDeviceCalendar(call, result)
                 else -> result.notImplemented()
             }
         } catch (error: Exception) {
@@ -168,11 +174,71 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         currentActivity.startActivityForResult(intent, REQUEST_FULL_SCREEN_SETTINGS)
     }
 
+    private fun calendarGranted(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun requestCalendarPermission(result: MethodChannel.Result) {
+        if (calendarGranted()) {
+            result.success(mapOf("granted" to true))
+            return
+        }
+        val currentActivity = activity
+            ?: throw IllegalStateException("Calendar permission requires an attached Activity")
+        check(calendarPermissionResult == null) { "Calendar permission request already active" }
+        calendarPermissionResult = result
+        ActivityCompat.requestPermissions(
+            currentActivity,
+            arrayOf(Manifest.permission.READ_CALENDAR),
+            REQUEST_CALENDAR_PERMISSION,
+        )
+    }
+
+    /** 권한을 두 번 거절하면 안드로이드가 더 묻지 않으므로 앱 정보 화면으로 보낸다. */
+    private fun openAppSettings(): Map<String, Any> {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return mapOf("opened" to true)
+    }
+
+    /** 일정이 많으면 오래 걸릴 수 있어 화면이 멈추지 않도록 별도 스레드에서 읽는다. */
+    private fun readDeviceCalendar(call: MethodCall, result: MethodChannel.Result) {
+        if (!calendarGranted()) {
+            result.success(mapOf("granted" to false))
+            return
+        }
+        val begin = (call.argument<Number>("begin") ?: error("begin is required")).toLong()
+        val end = (call.argument<Number>("end") ?: error("end is required")).toLong()
+        val mainThread = Handler(Looper.getMainLooper())
+        Thread {
+            try {
+                val reader = DeviceCalendarReader(context)
+                val data = mapOf(
+                    "granted" to true,
+                    "calendars" to reader.calendars(),
+                    "events" to reader.events(begin, end),
+                )
+                mainThread.post { result.success(data) }
+            } catch (error: Exception) {
+                mainThread.post { result.error("device_calendar_error", error.message, null) }
+            }
+        }.start()
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray,
     ): Boolean {
+        if (requestCode == REQUEST_CALENDAR_PERMISSION) {
+            val pending = calendarPermissionResult ?: return true
+            calendarPermissionResult = null
+            pending.success(mapOf("granted" to calendarGranted()))
+            return true
+        }
         if (requestCode != REQUEST_NOTIFICATION_PERMISSION) return false
         val pending = notificationPermissionResult ?: return true
         notificationPermissionResult = null
@@ -354,6 +420,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         private const val REQUEST_NOTIFICATION_PERMISSION = 7302
         private const val REQUEST_EXACT_ALARM_SETTINGS = 7303
         private const val REQUEST_FULL_SCREEN_SETTINGS = 7304
+        private const val REQUEST_CALENDAR_PERMISSION = 7305
         private const val PERMISSION_TAG = "Permission"
         private const val RECONCILE_TAG = "Reconcile"
         private const val TEST_ALARM_TAG = "TestAlarm"

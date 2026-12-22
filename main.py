@@ -34,7 +34,11 @@ from route_schedule import (
 
 from event_utils import (
     ALARM_LABELS, NO_ALARM, REPEAT_LABELS, delete_occurrence, describe_event, edit_event,
-    calendar_titles, events_on, make_event, normalize_events,
+    calendar_lines, events_on, make_event, normalize_events,
+)
+from device_calendar import (
+    describe_device_event, index_events, is_selected, month_window, normalize_calendars,
+    normalize_settings, query_range,
 )
 from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm
 from alarm_models import AlarmSettings, SCHEMA_VERSION
@@ -100,6 +104,7 @@ STORAGE_HOLIDAY_CHECK_MONTH_KEY = "bus_helper_holiday_check_month"
 STORAGE_ROUTES_KEY = "bus_helper_routes"
 STORAGE_JOIN_DATE_KEY = "bus_helper_join_date"
 STORAGE_EVENTS_KEY = "bus_helper_events"
+STORAGE_DEVICE_CALENDAR_KEY = "bus_helper_device_calendar"
 STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
@@ -246,6 +251,12 @@ async def main(page: ft.Page):
     DATE_MEMOS = safe_json_load(saved_memos, dict, {})
     EVENT_LIST = normalize_events(
         safe_json_load(await page.shared_preferences.get(STORAGE_EVENTS_KEY), list, []))
+    device_calendar_settings = normalize_settings(
+        safe_json_load(await page.shared_preferences.get(STORAGE_DEVICE_CALENDAR_KEY), dict, {}))
+    # 구글 일정은 휴대폰 캘린더에서 그때그때 읽고 앱에 저장하지 않는다.
+    device_calendar_state = {
+        "window": None, "raw": [], "calendars": [], "days": {}, "granted": None, "message": "", "request": 0,
+    }
     saved_alarm_settings = await page.shared_preferences.get(STORAGE_ALARM_SETTINGS_KEY)
     saved_online_holidays = await page.shared_preferences.get(STORAGE_HOLIDAYS_KEY)
     saved_holiday_check_month = await page.shared_preferences.get(
@@ -304,6 +315,17 @@ async def main(page: ft.Page):
 
     async def save_events():
         await page.shared_preferences.set(STORAGE_EVENTS_KEY, json.dumps(EVENT_LIST, ensure_ascii=False))
+
+    async def save_device_calendar_settings():
+        await page.shared_preferences.set(
+            STORAGE_DEVICE_CALENDAR_KEY, json.dumps(device_calendar_settings, ensure_ascii=False))
+
+    def entries_on(day):
+        """그날의 개인 일정과 구글 일정을 종일, 이른 시간 순으로 돌려준다."""
+        return sorted(
+            events_on(EVENT_LIST, day) + device_calendar_state["days"].get(day.isoformat(), []),
+            key=lambda event: (event["time"], event["title"]),
+        )
 
     async def save_routes():
         await page.shared_preferences.set(STORAGE_ROUTES_KEY, json.dumps(routes_state, ensure_ascii=False))
@@ -1735,6 +1757,141 @@ async def main(page: ft.Page):
             ))
         return controls
 
+    def device_calendar_summary():
+        if not device_calendar_settings["enabled"]:
+            return "사용 안 함"
+        return "권한 필요" if device_calendar_state["granted"] is False else "사용 중"
+
+    def index_device_events():
+        state = device_calendar_state
+        if state["window"] is None:
+            return
+        first, last = state["window"]
+        state["days"] = index_events(
+            state["raw"], state["calendars"], device_calendar_settings["choices"], first, last, KST)
+
+    def show_device_events():
+        """새로 읽은 구글 일정을 달력과 열려 있는 날짜 창, 설정 메뉴에 반영한다."""
+        rebuild_interface()
+        refresh_event_summary()
+        rebuild_settings_view()
+
+    async def load_device_calendar():
+        state = device_calendar_state
+        if alarm_service is None or not device_calendar_settings["enabled"]:
+            return
+        state["request"] += 1
+        request = state["request"]
+        # 실패해도 같은 달을 계속 다시 읽지 않도록 먼저 기록한다.
+        window = state["window"] = month_window(current["year"], current["month"])
+        try:
+            result = await alarm_service.read_device_calendar(*query_range(*window, KST))
+        except Exception as exc:
+            print(f"[DeviceCalendar] read failed: {type(exc).__name__}", flush=True)
+            result = None
+        # 기다리는 동안 달을 넘겼거나 기능을 껐으면 늦게 온 결과는 버린다.
+        if request != state["request"] or not device_calendar_settings["enabled"]:
+            return
+        if result is None:
+            state["message"] = "구글 일정을 읽지 못했습니다. 다시 읽기를 눌러 주세요."
+        else:
+            state["message"] = ""
+            state["granted"] = result.get("granted") is True
+            state["raw"] = result.get("events") or []
+            state["calendars"] = normalize_calendars(result.get("calendars"))
+            index_device_events()
+        show_device_events()
+
+    def ensure_device_calendar():
+        """보고 있는 달을 아직 읽지 않았으면 읽는다."""
+        if alarm_service is None or not device_calendar_settings["enabled"]:
+            return
+        if device_calendar_state["window"] != month_window(current["year"], current["month"]):
+            page.run_task(load_device_calendar)
+
+    async def enable_device_calendar(e=None):
+        try:
+            result = await alarm_service.request_calendar_permission()
+        except Exception as exc:
+            print(f"[DeviceCalendar] permission failed: {type(exc).__name__}", flush=True)
+            result = {}
+        device_calendar_state["granted"] = result.get("granted") is True
+        if device_calendar_state["granted"]:
+            device_calendar_settings["enabled"] = True
+            await save_device_calendar_settings()
+            await load_device_calendar()
+        else:
+            rebuild_settings_view()
+
+    async def disable_device_calendar(e=None):
+        device_calendar_settings["enabled"] = False
+        device_calendar_state.update({"window": None, "raw": [], "days": {}, "message": ""})
+        device_calendar_state["request"] += 1
+        await save_device_calendar_settings()
+        show_device_events()
+
+    async def toggle_device_calendar(calendar_id, selected):
+        device_calendar_settings["choices"][calendar_id] = bool(selected)
+        index_device_events()
+        await save_device_calendar_settings()
+        show_device_events()
+
+    def build_device_calendar_menu():
+        state, gray = device_calendar_state, "#64748B"
+        controls = [ft.Text("📆 구글 일정", size=16, weight="bold", color="#1E3A8A")]
+        if alarm_service is None:
+            return controls + [ft.Text("안드로이드 앱에서만 사용할 수 있습니다.", size=13, color=gray)]
+        if state["granted"] is False:
+            return controls + [
+                ft.Text("캘린더 권한이 꺼져 있어 구글 일정을 볼 수 없습니다.", size=13, color="#D93025"),
+                ft.Text("권한 창이 나오지 않으면 앱 정보를 열어 권한 → 캘린더 → 허용을 눌러 주세요.", size=12, color=gray),
+                ft.Row([
+                    backup_button("권한 허용", "#2563EB", lambda e: page.run_task(enable_device_calendar)),
+                    backup_button("앱 정보 열기", "#374151", lambda e: page.run_task(alarm_service.open_app_settings)),
+                ], spacing=8),
+            ]
+        if not device_calendar_settings["enabled"]:
+            return controls + [
+                ft.Text("휴대폰에 있는 구글 일정을 버스캘린더에 함께 보여줍니다.", size=13, color="black"),
+                ft.Text("보기만 하며 구글 일정을 바꾸지 않습니다. 읽은 일정은 이 휴대폰 밖으로 보내지 않습니다.", size=11, color=gray),
+                ft.Row([backup_button("사용하기", "#2563EB", lambda e: page.run_task(enable_device_calendar))]),
+            ]
+        rows = [
+            ft.Container(
+                content=ft.Row([
+                    ft.Column([
+                        ft.Text(item["name"], size=14, weight="bold", color="black",
+                                no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                        ft.Text(item["account"], size=11, color=gray, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                    ], spacing=0, tight=True, expand=True),
+                    ft.Switch(
+                        value=is_selected(item, device_calendar_settings["choices"]),
+                        active_color="#15803D",
+                        on_change=lambda e, key=item["id"]: page.run_task(toggle_device_calendar, key, e.control.value),
+                    ),
+                ], spacing=8, vertical_alignment="center"),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=2), border_radius=8, bgcolor="#F8FAFC",
+                border=ft.Border.all(1, "#E2E8F0"),
+            ) for item in state["calendars"]
+        ]
+        if rows:
+            controls.append(ft.Text("달력에 보여줄 캘린더를 고르세요.", size=12, color=gray))
+            controls.append(ft.Column(
+                rows, spacing=6, tight=True, horizontal_alignment="stretch",
+                **({"scroll": ft.ScrollMode.AUTO, "height": 320} if len(rows) > 5 else {}),
+            ))
+        if state["message"]:
+            controls.append(ft.Text(state["message"], size=12, color="#D93025"))
+        elif state["granted"] and not any(item["google"] for item in state["calendars"]):
+            controls.append(ft.Text(
+                "휴대폰에서 구글 캘린더를 찾지 못했습니다. 휴대폰 설정의 구글 계정에서 캘린더 동기화를 켠 뒤 다시 읽어 주세요.",
+                size=12, color="#D93025"))
+        controls.append(ft.Row([
+            backup_button("다시 읽기", "#2563EB", lambda e: page.run_task(load_device_calendar)),
+            backup_button("사용 안 함", "#374151", lambda e: page.run_task(disable_device_calendar)),
+        ], spacing=8))
+        return controls
+
     def settings_menu_row(title, on_click, summary=None):
         """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다."""
         return ft.Container(
@@ -1791,6 +1948,10 @@ async def main(page: ft.Page):
                 ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#64748B"),
             ),
             settings_menu_row("⏰ 알람 설정", open_alarm_settings_popup, alarm_settings_summary_text),
+            settings_menu_row(
+                "📆 구글 일정", lambda e: open_settings_menu_popup(build_device_calendar_menu),
+                ft.Text(device_calendar_summary(), size=12, color="#64748B"),
+            ),
             settings_menu_row("📅 연차계산", open_annual_leave_menu),
             settings_menu_row("💾 백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
             settings_menu_row(
@@ -2693,6 +2854,7 @@ async def main(page: ft.Page):
 
     def rebuild_interface():
         nonlocal USER_SCHEDULES, MANGEUN_TARGETS
+        ensure_device_calendar()
         today = datetime.now(KST)
         if clear_expired_date_alarms(today):
             page.run_task(save_all_to_client_storage)
@@ -2750,7 +2912,7 @@ async def main(page: ft.Page):
         plain_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
         for week in weeks:
             week_events = {
-                day: events_on(EVENT_LIST, date(current['year'], current['month'], day))
+                day: entries_on(date(current['year'], current['month'], day))
                 for day in week if day
             }
             # 일정이 있는 주는 모든 칸의 맨 아래에 일정 한 줄을 비워 근무 글자 높이를 맞춘다.
@@ -2879,26 +3041,29 @@ async def main(page: ft.Page):
                         ], horizontal_alignment="stretch", spacing=0),
                         left=1, right=1, top=19, bottom=event_space,
                     )
-                    # 개인 일정은 메모(검정 글자)와 구분되게 주황 바탕의 작은 글자로 맨 아래에 쓴다.
+                    # 개인 일정은 주황 바탕, 구글 일정은 초록 바탕의 작은 글자로 맨 아래에 써서 메모(검정)와 구분한다.
                     # 아래쪽에 비어 있는 근무 줄만큼 더 보여주고(최대 3개) 나머지는 +개수로 적는다.
                     filled_lines = ([status, time_text, departure, memo_text] if departure_display is not None
                                     else [status, time_text, memo_text, ""])
                     free_lines = 0
                     while free_lines < 4 and not filled_lines[3 - free_lines]:
                         free_lines += 1
-                    event_titles, hidden_events = calendar_titles(week_events[day], min(3, 1 + free_lines))
+                    shown_events, hidden_events = calendar_lines(week_events[day], min(3, 1 + free_lines))
                     event_lines = []
-                    for index, title in enumerate(event_titles):
-                        extra = f"+{hidden_events}" if hidden_events and index == len(event_titles) - 1 else ""
+                    for index, event in enumerate(shown_events):
+                        title = event["title"]
+                        event_color, event_bgcolor = (("#166534", "#DCFCE7") if event.get("google")
+                                                      else ("#9A3412", "#FFEDD5"))
+                        extra = f"+{hidden_events}" if hidden_events and index == len(shown_events) - 1 else ""
                         title_width = memo_width - (len(extra) * 5 + 1 if extra else 0)
                         event_lines.append(ft.Container(
                             content=ft.Row([
-                                ft.Text(title, size=fit_text_size(title, title_width, 8, 6.5), color="#9A3412",
+                                ft.Text(title, size=fit_text_size(title, title_width, 8, 6.5), color=event_color,
                                         no_wrap=True, max_lines=1, overflow=ft.TextOverflow.CLIP,
                                         text_align="center", expand=True),
-                                *([ft.Text(extra, size=7, weight="bold", color="#9A3412", no_wrap=True)] if extra else []),
+                                *([ft.Text(extra, size=7, weight="bold", color=event_color, no_wrap=True)] if extra else []),
                             ], spacing=1, vertical_alignment="center"),
-                            height=CALENDAR_EVENT_LINE_HEIGHT - 1, bgcolor="#FFEDD5", border_radius=2,
+                            height=CALENDAR_EVENT_LINE_HEIGHT - 1, bgcolor=event_bgcolor, border_radius=2,
                             padding=ft.Padding.symmetric(horizontal=1), clip_behavior=ft.ClipBehavior.HARD_EDGE,
                         ))
                     event_strip = ft.Container(
@@ -3123,7 +3288,7 @@ async def main(page: ft.Page):
     )
 
     def selected_events():
-        return events_on(EVENT_LIST, date.fromisoformat(current["selected_date"]))
+        return entries_on(date.fromisoformat(current["selected_date"]))
 
     def refresh_event_summary():
         events = selected_events()
@@ -3164,6 +3329,20 @@ async def main(page: ft.Page):
         day_text = current["selected_date"].replace("-", ".")
         rows = []
         for event in selected_events():
+            if event.get("google"):
+                # 구글 일정은 보기만 한다. 고치는 것은 구글 캘린더 앱에서 한다.
+                rows.append(ft.Container(
+                    content=ft.Row([
+                        ft.Text(event["time"] or "종일", size=14, weight="bold", color="#15803D", width=48),
+                        ft.Column([
+                            ft.Text(event["title"], size=15, weight="bold", color="black"),
+                            ft.Text(describe_device_event(event), size=11, color="#64748B"),
+                        ], spacing=2, tight=True, expand=True),
+                        ft.Text("구글", size=11, weight="bold", color="#15803D"),
+                    ], spacing=8, vertical_alignment="center"),
+                    padding=10, border_radius=8, bgcolor="#F0FDF4", border=ft.Border.all(1, "#BBF7D0"),
+                ))
+                continue
             detail = describe_event(event)
             rows.append(ft.Container(
                 content=ft.Row([
@@ -3187,6 +3366,8 @@ async def main(page: ft.Page):
         show_event_view("list", [
             ft.Text(f"📌 {day_text} 일정", size=16, weight="bold", color="#1E3A8A"),
             listing,
+            *([ft.Text("구글 일정은 구글 캘린더 앱에서 고칠 수 있습니다.", size=11, color="#64748B")]
+              if any(event.get("google") for event in selected_events()) else []),
             *([ft.Text(message, size=12, color="#137333")] if message else []),
             ft.Row([
                 event_button("일정 추가", "#2563EB", lambda e: open_event_form()),
@@ -3744,6 +3925,8 @@ async def main(page: ft.Page):
     async def handle_app_lifecycle(e):
         if e.state not in (ft.AppLifecycleState.SHOW, ft.AppLifecycleState.RESUME):
             return
+        # 다른 앱에서 구글 일정이나 캘린더 권한을 바꿨을 수 있으므로 돌아올 때 다시 읽는다.
+        device_calendar_state["window"] = None
         rebuild_interface()
         await reconcile_alarms("app_resumed")
 

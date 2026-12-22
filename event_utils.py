@@ -133,10 +133,10 @@ def delete_occurrence(events, event_id, day_key):
     return result
 
 
-def calendar_titles(day_events, limit):
-    """달력 칸에 쓸 (제목 목록, 못 보여준 개수). 매일 반복은 다른 일정에 자리를 양보한다."""
+def calendar_lines(day_events, limit):
+    """달력 칸에 쓸 (일정 목록, 못 보여준 개수). 매일 반복은 다른 일정에 자리를 양보한다."""
     ordered = sorted(day_events, key=lambda event: event["repeat"] == "daily")
-    return [event["title"] for event in ordered[:limit]], max(0, len(ordered) - limit)
+    return ordered[:limit], max(0, len(ordered) - limit)
 
 
 def describe_event(event):
