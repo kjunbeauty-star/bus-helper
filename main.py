@@ -27,7 +27,7 @@ from route_models import (
     valid_time,
 )
 from route_schedule import (
-    DEPOT_ROUTES, SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY, SERVICE_WEEKDAY,
+    APP_NAME, APP_NOTICE, DEPOT_ROUTES, SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY, SERVICE_WEEKDAY,
     company_fleet_count, default_service_for_day_type, lookup_schedule,
     service_for_date,
 )
@@ -188,6 +188,12 @@ def get_holiday_name(date_key):
         f"{year}-12-25": "성탄절",
     }.get(date_key)
 
+# 범용 버전: 회사 노선표가 없어 노선과 첫탕을 사용자가 직접 넣는다.
+IS_GENERAL = not DEPOT_ROUTES
+ROUTE_MENU_TITLE = "🚌 내 시간표" if IS_GENERAL else "🚌 노선지정"
+MAX_FREE_ORDER = 30
+DAY_LABELS = {"weekday": "평일", "saturday": "토요일", "sunday": "일요일·공휴일"}
+
 # 🎨 근무상태별 색상 및 근무/휴무 분류 (근무변경 메뉴에서 고를 수 있는 항목들 포함)
 STATUS_COLORS = {
     "오전": "#1A73E8", "오후": "#7E22CE", "전일": "#137333", "근무": "#137333",
@@ -202,7 +208,7 @@ def status_color(s):
 
 async def main(page: ft.Page):
     global ONLINE_HOLIDAYS
-    page.title = "버스캘린더"
+    page.title = APP_NAME
     page.theme_mode = "light"
 
     # 외부 앱(전화 다이얼러 등)을 여는 Flet 서비스
@@ -1054,8 +1060,8 @@ async def main(page: ft.Page):
     route_message_text = ft.Text("", size=11, color="#D93025")
     route_number_field = ft.TextField(label="노선번호", height=44, text_size=13)
     weekday_count_field = ft.TextField(label="평일 운행대수", height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
-    saturday_count_field = ft.TextField(label="토요일 운행대수", height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
-    sunday_count_field = ft.TextField(label="일요일(공휴일) 운행대수", height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
+    saturday_count_field = ft.TextField(label="토요일 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
+    sunday_count_field = ft.TextField(label="일요일(공휴일) 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
 
     def close_route_popup(e=None):
         route_settings_popup_layer.visible = False
@@ -1169,6 +1175,9 @@ async def main(page: ft.Page):
         page.update()
 
     def open_company_route_add(e=None):
+        if IS_GENERAL:
+            open_route_form()
+            return
         company = routes_state.get("selected_company", "")
         open_company_route_picker(company) if company in DEPOT_ROUTES else open_company_depot_picker()
 
@@ -1298,7 +1307,12 @@ async def main(page: ft.Page):
                 ft.Text(f"평일 {route['fleet_counts']['weekday']}대 · 토요일 {route['fleet_counts']['saturday']}대 · 일요일/공휴일 {route['fleet_counts']['sunday']}대", size=11, color="#64748B"),
             ], spacing=3), padding=10, border=ft.Border.all(1, "#E2E8F0"), border_radius=8))
         if not rows:
-            rows.append(ft.Text("등록된 노선이 없습니다. 노선을 먼저 등록해 주세요.", size=12, color="grey"))
+            rows.append(ft.Text(
+                "등록하지 않아도 날짜마다 첫탕 시간을 직접 넣을 수 있습니다.\n\n"
+                "순번별 첫탕 시간을 등록해 두면 달력에서 순번만 골라도 첫탕이 자동으로 나옵니다."
+                if IS_GENERAL else "등록된 노선이 없습니다. 노선을 먼저 등록해 주세요.",
+                size=12, color="grey",
+            ))
         route_message_text.value = ""
         route_message_text.color = "#D93025"
         company = routes_state.get("selected_company", "")
@@ -1306,7 +1320,7 @@ async def main(page: ft.Page):
             f"현재 선택한 회사는 {company}입니다.", size=12, weight="bold", color="#1E3A8A"
         ) if company in DEPOT_ROUTES else ft.Container(height=0)
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text("🚌 노선지정", size=16, weight="bold", color="#1E3A8A"),
+            ft.Text(ROUTE_MENU_TITLE, size=16, weight="bold", color="#1E3A8A"),
             company_notice,
             ft.Column(rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=350),
             route_message_text,
@@ -1373,8 +1387,17 @@ async def main(page: ft.Page):
     def open_route_times(e=None):
         number = (route_number_field.value or "").strip()
         values = [weekday_count_field.value, saturday_count_field.value, sunday_count_field.value]
-        if not number or any(not str(value or "").isdigit() or int(value) < 1 for value in values):
-            route_message_text.value = "노선번호와 1대 이상의 운행대수를 숫자로 입력해 주세요."
+        if IS_GENERAL and str(values[0] or "").strip() not in ("", "0"):
+            # 토요일·일요일 시간표가 따로 없으면 비워 둘 수 있다.
+            values = [values[0], *(str(value or "").strip() or "0" for value in values[1:])]
+            minimums = (1, 0, 0)
+        else:
+            minimums = (1, 1, 1)
+        if not number or any(
+            not str(value or "").isdigit() or int(value) < minimum for value, minimum in zip(values, minimums)
+        ):
+            route_message_text.value = "노선번호와 1대 이상의 운행대수를 숫자로 입력해 주세요." + (
+                " 토요일·일요일은 비워 둘 수 있습니다." if IS_GENERAL else "")
             page.update()
             return
         draft = route_editor_state["draft"]
@@ -1382,7 +1405,6 @@ async def main(page: ft.Page):
         draft["fleet_counts"] = dict(zip(DAY_TYPES, map(int, values)))
         route_editor_state["view"] = "times"
         fields, sections = {}, []
-        labels = {"weekday": "평일", "saturday": "토요일", "sunday": "일요일·공휴일"}
         for day in DAY_TYPES:
             controls = []
             for order in range(1, draft["fleet_counts"][day] + 1):
@@ -1392,7 +1414,9 @@ async def main(page: ft.Page):
                 afternoon = ft.TextField(label="오후", value=route_editor_state["time_values"].get(afternoon_key, draft["first_trip_times"][day]["afternoon"].get(str(order), "")), hint_text="HH:MM", width=112, height=40, text_size=12, keyboard_type=ft.KeyboardType.DATETIME, on_change=format_route_time_input)
                 fields[(day, "morning", str(order))], fields[(day, "afternoon", str(order))] = morning, afternoon
                 controls.append(ft.Row([ft.Text(f"{order}번", width=42, size=12, weight="bold"), morning, afternoon], spacing=6))
-            sections.extend([ft.Text(labels[day], size=14, weight="bold", color="#1E3A8A"), ft.Column(controls, spacing=4)])
+            if not controls:
+                continue
+            sections.extend([ft.Text(DAY_LABELS[day], size=14, weight="bold", color="#1E3A8A"), ft.Column(controls, spacing=4)])
         route_editor_state["time_fields"] = fields
         route_message_text.value = ""
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
@@ -1436,7 +1460,7 @@ async def main(page: ft.Page):
             raw = (control.value or "").strip()
             normalized = valid_time(raw) if raw else ""
             if raw and not normalized:
-                route_message_text.value = f"{day} {order}번 시간이 올바르지 않습니다. 예: 0620 또는 06:20"
+                route_message_text.value = f"{DAY_LABELS[day]} {order}번 시간이 올바르지 않습니다. 예: 0620 또는 06:20"
                 page.update()
                 return
             if normalized:
@@ -2076,7 +2100,7 @@ async def main(page: ft.Page):
             return controls + [
                 ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에 근무 {state['count']}건을 넣을까요?", size=14, weight="bold", color="black"),
                 ft.Text(f"계정: {account}\n기간: {period}", size=12, color="#374151"),
-                ft.Text("근무·첫탕·순번·차고지·노선만 넣고 메모와 개인 일정은 넣지 않습니다. 이후 근무를 바꾸면 자동으로 반영됩니다.", size=11, color=gray),
+                ft.Text("근무·첫탕·차고지·노선만 넣고 메모와 개인 일정은 넣지 않습니다. 이후 근무를 바꾸면 자동으로 반영됩니다.", size=11, color=gray),
                 ft.Row([
                     backup_button("내보내기", "#2563EB", run(start_work_export)),
                     backup_button("취소", "#374151", lambda e: show_work_export("", False, "")),
@@ -2161,7 +2185,7 @@ async def main(page: ft.Page):
                     ft.Text("⚙️ 설정", size=16, weight="bold", color="#1E3A8A"),
                     ft.Divider(height=1),
                     ft.Text(
-                        "※ 본 앱은 현직 76번 기사가 만든 미추홀교통과 제물포교통 기사님들을 위한 캘린더형 근무관리 앱입니다.",
+                        APP_NOTICE,
                         size=11,
                         color="#64748B",
                     ),
@@ -2175,7 +2199,7 @@ async def main(page: ft.Page):
                 padding=12, bgcolor="#F8FAFC", border_radius=8, border=ft.Border.all(1, "#E2E8F0"),
             ),
             settings_menu_row(
-                "🚌 노선지정", show_route_list,
+                ROUTE_MENU_TITLE, show_route_list,
                 ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#64748B"),
             ),
             settings_menu_row("⏰ 알람 설정", open_alarm_settings_popup, alarm_settings_summary_text),
@@ -2189,9 +2213,10 @@ async def main(page: ft.Page):
             ),
             settings_menu_row("📅 연차계산", open_annual_leave_menu),
             settings_menu_row("💾 백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
-            settings_menu_row(
+            # GitHub에는 회사용만 올라가므로 범용에서는 업데이트를 확인하지 않는다.
+            *([] if IS_GENERAL else [settings_menu_row(
                 "🔄 업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
-            ),
+            )]),
             ft.Container(
                 content=ft.Text("by wjlee", size=10, color="#94A3B8", text_align="center"),
                 alignment=ft.Alignment.CENTER,
@@ -2536,7 +2561,10 @@ async def main(page: ft.Page):
         single_active_route = len(routes_state["routes"]) == 1 and not deleted_route
         # 단일 노선은 별도의 빈 노선 행을 만들지 않고 첫탕 상태와 같은
         # 줄에 작은 변경 버튼만 배치한다.
-        date_route_row.visible = not single_active_route
+        # 범용에서 등록한 노선이 없으면 노선 줄이 필요 없다.
+        date_route_row.visible = not single_active_route and not (
+            IS_GENERAL and not routes_state["routes"] and not date_route_state["route_number"]
+        )
         date_route_compact_button.visible = single_active_route
         if route:
             date_route_text.value = f"현재 노선: {route['route_number']}번"
@@ -2544,8 +2572,6 @@ async def main(page: ft.Page):
             date_route_text.value = f"삭제된 노선: {date_route_state['route_number']}번"
         else:
             date_route_text.value = "현재 노선: 미지정"
-        if reset_override:
-            date_route_state["override"] = False
         status = pending_status_state["value"]
         order = order_value_state["value"]
         day_type = day_type_for_date(current["selected_date"], lambda key: bool(get_holiday_name(key)))
@@ -2555,6 +2581,10 @@ async def main(page: ft.Page):
         date_route_state["service_type"] = service_type
         automatic = schedule_item["time"] if schedule_item else ""
         automatic_departure = schedule_item.get("departure", "") if schedule_item else ""
+        # 범용에서 직접 넣은 시간은 자동으로 채울 시간이 있을 때만 바꾼다. 순번을 골라도 지워지지 않는다.
+        keep_typed_time = IS_GENERAL and date_route_state["override"] and not automatic and status != "휴무"
+        if reset_override and not keep_typed_time:
+            date_route_state["override"] = False
         if automatic and not date_route_state["override"]:
             set_time_controls(automatic)
             date_route_state["departure"] = automatic_departure
@@ -2566,14 +2596,17 @@ async def main(page: ft.Page):
             hour, minute = selected_time_state["hour"], selected_time_state["minute"]
             if hour is not None and minute is not None:
                 value = f"{hour:02d}:{minute:02d}"
-                date_first_trip_text.value = f"이 날짜만 직접 수정: {value}"
+                date_first_trip_text.value = f"첫탕: {value} (직접 입력)" if IS_GENERAL else f"이 날짜만 직접 수정: {value}"
                 date_first_trip_text.color = "#B45309"
             else:
                 date_first_trip_text.value = "첫탕 시간이 설정되지 않았습니다."
                 date_first_trip_text.color = "#D93025"
         elif status not in ("오전", "오후"):
             set_time_controls("")
-            date_first_trip_text.value = "오전·오후 근무일 때 노선표가 자동 적용됩니다."
+            date_first_trip_text.value = (
+                "첫탕 시간은 아래에서 직접 넣을 수 있습니다." if IS_GENERAL and status != "휴무"
+                else "오전·오후 근무일 때 노선표가 자동 적용됩니다." if not IS_GENERAL else "휴무일은 첫탕 시간이 없습니다."
+            )
             date_first_trip_text.color = "#64748B"
         else:
             set_time_controls("")
@@ -2588,7 +2621,7 @@ async def main(page: ft.Page):
         date_route_state["route_number"] = route["route_number"] if route else ""
         day_type = day_type_for_date(current["selected_date"], lambda key: bool(get_holiday_name(key)))
         order = order_value_state["value"]
-        if order and int(order) > selected_route_fleet_count(route, day_type):
+        if order and int(order) > (selected_route_fleet_count(route, day_type) or (MAX_FREE_ORDER if IS_GENERAL else 0)):
             order_value_state["value"] = ""
             order_display_box.content.value, order_display_box.content.color = "순번", "grey"
         route_settings_popup_layer.visible = False
@@ -2838,11 +2871,13 @@ async def main(page: ft.Page):
                 open_date_route_picker(continue_to_order=True)
                 return
             route = selected_date_route()
-            if route is None:
+            if route is None and not IS_GENERAL:
                 open_date_route_picker()
                 return
             day_type = day_type_for_date(current["selected_date"], lambda key: bool(get_holiday_name(key)))
             maximum = selected_route_fleet_count(route, day_type)
+            if IS_GENERAL:
+                maximum = maximum or MAX_FREE_ORDER
             if maximum < 1:
                 show_route_list()
                 route_message_text.value = "이 요일의 운행대수를 먼저 설정해 주세요."
@@ -4182,7 +4217,7 @@ async def main(page: ft.Page):
 
     page.run_task(sync_alarms_on_start)
     page.run_task(sync_online_holidays)
-    if is_native_android:
+    if is_native_android and not IS_GENERAL:
         page.run_task(check_for_update, page, url_launcher)
     page.on_app_lifecycle_state_change = lambda e: page.run_task(handle_app_lifecycle, e)
 

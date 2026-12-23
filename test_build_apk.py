@@ -2,7 +2,33 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from build_apk import add_build_number, clear_moved_cache, load_config, publish
+from build_apk import COMPANY_WORDS, add_build_number, clear_moved_cache, load_config, prepare_general, publish
+
+
+class GeneralEditionTests(unittest.TestCase):
+    def test_general_source_has_no_company_data_and_is_a_separate_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder)
+            (target / "build").mkdir()
+            (target / "build" / "cache.txt").write_text("x")
+            (target / "old.py").write_text("x")
+            prepare_general(target)
+            self.assertTrue((target / "build" / "cache.txt").exists())
+            self.assertFalse((target / "old.py").exists())
+            self.assertFalse(list(target.glob("test_*.py")) + list(target.glob("*.xlsx")) + list(target.glob("*.db")))
+            self.assertTrue((target / "extensions" / "work_alarm" / "pyproject.toml").exists())
+            for path in target.rglob("*"):
+                if path.is_file():
+                    data = path.read_bytes()
+                    self.assertFalse(any(word.encode() in data for word in COMPANY_WORDS), path.name)
+            schedule = {}
+            exec((target / "route_schedule.py").read_text(encoding="utf-8"), schedule)
+            self.assertEqual((schedule["DEPOT_ROUTES"], schedule["ROUTE_SCHEDULES"]), ({}, {}))
+            self.assertIsNone(schedule["lookup_schedule"]("76", "weekday", "오전", "1"))
+            company, general = load_config(), load_config(target)
+            self.assertNotEqual(company["project"]["name"], general["project"]["name"])
+            self.assertEqual(company["project"]["version"], general["project"]["version"])
+            self.assertEqual(general["tool"]["flet"]["product"], "버스캘린더 공용")
 
 
 class MovedProjectTests(unittest.TestCase):

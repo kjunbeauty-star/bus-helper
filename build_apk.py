@@ -1,9 +1,14 @@
-"""APK 빌드 + 결과 검사.  사용법:  python build_apk.py   (검사만: python build_apk.py --check 파일.apk)
+"""APK 빌드 + 결과 검사.
+
+회사용:  python build_apk.py             → build/apk
+범용:    python build_apk.py --general   → build/apk_general  (회사 노선·시간표가 없는 별도 앱)
+검사만:  python build_apk.py [--general] --check 파일.apk
 
 `flet build apk`를 직접 실행하면 앱 포장이 중간에 실패해도 "성공"으로 끝날 수 있다.
 (포장 도구가 cp949로 출력된 한글 파일명을 읽다가 멈추지만 종료 코드는 0. History.md 참고)
 그래서 항상 UTF-8로 실행하고, 완성된 APK 안을 직접 확인한다.
 """
+import ast
 import io
 import msvcrt
 import os
@@ -21,15 +26,73 @@ APK_DIR = ROOT / "build" / "apk"
 STAGING_DIR = ROOT / "build" / "apk_new"
 LOCK_FILE = "flutter_pubspec.lock"
 
+# 범용 버전은 소스를 이 폴더에 복사하고 회사 자료를 비운 뒤 빌드한다. 경로가 길면 안드로이드 빌드가
+# 실패할 수 있어 폴더 이름을 짧게 둔다. 이 폴더의 파일은 빌드할 때마다 새로 만들므로 고치지 않는다.
+GENERAL_DIR = ROOT / "build" / "g"
+GENERAL_APK_DIR = ROOT / "build" / "apk_general"
+GENERAL_SCHEDULE = {
+    "APP_NAME": "버스캘린더 공용",
+    "APP_NOTICE": "※ 본 앱은 현직 버스기사가 만든 캘린더형 근무관리 앱입니다.",
+    "DEPOT_ROUTES": {},
+    "ROUTE_SCHEDULES": {},
+}
+# name이 다르면 안드로이드가 다른 앱으로 보아 회사용과 함께 설치할 수 있다.
+GENERAL_PYPROJECT = (
+    ('product = "버스캘린더"', 'product = "버스캘린더 공용"'),
+    ('artifact = "BusCalendar_MJSE_V2"', 'artifact = "BusCalendar_General_V2"'),
+    ('name = "busdrivehelper"', 'name = "buscalendar_general"'),
+)
+COMPANY_WORDS = ("미추홀", "제물포")
 
-def load_config():
-    with (ROOT / "pyproject.toml").open("rb") as stream:
+
+def load_config(project=ROOT):
+    with (project / "pyproject.toml").open("rb") as stream:
         return tomllib.load(stream)
 
 
-def check_apk(apk_path):
+def general_schedule(source):
+    """route_schedule.py에서 회사 자료만 비운 소스를 돌려준다."""
+    lines = source.splitlines(keepends=True)
+    found = set()
+    for node in reversed(ast.parse(source).body):
+        name = node.targets[0].id if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name) else ""
+        if name in GENERAL_SCHEDULE:
+            lines[node.lineno - 1:node.end_lineno] = [f"{name} = {GENERAL_SCHEDULE[name]!r}\n"]
+            found.add(name)
+    if found != GENERAL_SCHEDULE.keys():
+        raise ValueError(f"route_schedule.py에서 찾지 못했습니다: {GENERAL_SCHEDULE.keys() - found}")
+    return "".join(lines)
+
+
+def prepare_general(target=GENERAL_DIR):
+    """APK에 들어갈 파일만 target에 새로 복사하고 범용으로 바꾼다. 빌드 중간 파일(build)은 남긴다."""
+    target.mkdir(parents=True, exist_ok=True)
+    for old in target.iterdir():
+        if old.name != "build":
+            shutil.rmtree(old) if old.is_dir() else old.unlink()
+    exclude = set(load_config()["tool"]["flet"]["app"]["exclude"]) | {"build"}
+    for item in ROOT.iterdir():
+        if item.is_dir() and (item.name == "extensions" or item.name not in exclude):
+            shutil.copytree(item, target / item.name, ignore=shutil.ignore_patterns("build", "__pycache__", "*.egg-info"))
+        elif item.is_file() and item.name not in exclude:
+            shutil.copy2(item, target / item.name)
+    schedule = target / "route_schedule.py"
+    schedule.write_text(general_schedule(schedule.read_text(encoding="utf-8")), encoding="utf-8")
+    config = target / "pyproject.toml"
+    text = config.read_text(encoding="utf-8")
+    for old, new in GENERAL_PYPROJECT:
+        if text.count(old) != 1:
+            raise ValueError(f"pyproject.toml에서 찾지 못했습니다: {old}")
+        text = text.replace(old, new)
+    # 제외 목록에 적힌 회사 시간표 파일 이름도 앱에 들어가지 않게 뺀다.
+    text = "".join(line for line in text.splitlines(keepends=True) if not any(word in line for word in COMPANY_WORDS))
+    config.write_text(text, encoding="utf-8")
+    return target
+
+
+def check_apk(apk_path, project=ROOT):
     """문제 목록을 돌려준다. 비어 있으면 정상."""
-    config = load_config()
+    config = load_config(project)
     exclude = set(config["tool"]["flet"]["app"]["exclude"])
     problems = []
     with zipfile.ZipFile(apk_path) as apk:
@@ -42,7 +105,7 @@ def check_apk(apk_path):
                 packed = tomllib.loads(app.read("pyproject.toml").decode("utf-8"))["project"]["version"]
                 if packed != config["project"]["version"]:
                     problems.append(f"옛 앱이 들어갔습니다: 버전 {packed} (현재 {config['project']['version']})")
-            for source in sorted(ROOT.glob("*.py")):
+            for source in sorted(project.glob("*.py")):
                 if source.name in exclude:
                     continue
                 compiled = source.stem + ".pyc"
@@ -51,6 +114,10 @@ def check_apk(apk_path):
                 # .pyc 앞부분의 12~16바이트는 원본 파일 크기다.
                 elif struct.unpack("<I", app.read(compiled)[12:16])[0] != source.stat().st_size & 0xFFFFFFFF:
                     problems.append(f"현재 소스와 다른 파일입니다: {compiled}")
+            if project != ROOT:
+                for name in sorted(app_names):
+                    if not name.endswith("/") and any(word.encode() in app.read(name) for word in COMPANY_WORDS):
+                        problems.append(f"범용 앱에 회사 자료가 들어 있습니다: {name}")
             packed_top = {name.split("/")[0] for name in app_names}
             hidden = {Path(name).stem + ".pyc" if name.endswith(".py") else name for name in exclude}
             for name in sorted(packed_top & (exclude | hidden)):
@@ -119,8 +186,8 @@ def publish(apk_path, apk_dir, previous):
     return Path(shutil.move(apk_path, apk_dir / apk_path.name))
 
 
-def report(apk_path):
-    problems = check_apk(apk_path)
+def report(apk_path, project=ROOT):
+    problems = check_apk(apk_path, project)
     print(f"\n검사: {apk_path} ({apk_path.stat().st_size / 1e6:.0f}MB)")
     if problems:
         print("[실패] 이 APK는 설치하거나 배포하지 마세요.")
@@ -132,16 +199,23 @@ def report(apk_path):
 
 
 def main():
-    if len(sys.argv) == 3 and sys.argv[1] == "--check":
-        return report(Path(sys.argv[2]))
+    options = sys.argv[1:]
+    general = "--general" in options
+    if general:
+        options.remove("--general")
+    if len(options) == 2 and options[0] == "--check":
+        return report(Path(options[1]), GENERAL_DIR if general else ROOT)
 
     lock = acquire_lock()
     if lock is None:
         print("이미 다른 빌드가 진행 중입니다. 끝난 뒤에 다시 실행하세요.")
         return 1
 
+    project = prepare_general() if general else ROOT
+    build_dir = project / "build"
+    build_dir.mkdir(exist_ok=True)
     try:
-        if clear_moved_cache(ROOT / "build", ROOT):
+        if clear_moved_cache(build_dir, project):
             print("폴더 위치가 바뀌어 중간 파일을 새로 만듭니다. 이번 빌드는 평소보다 오래 걸립니다.")
     except OSError as error:
         print(f"[실패] 옛 중간 파일을 지우지 못했습니다. 이전 빌드의 Gradle이 파일을 쓰고 있을 수 있습니다. 컴퓨터를 다시 켠 뒤 실행하세요.\n{error}")
@@ -149,17 +223,17 @@ def main():
 
     # 화면 부품(Flutter 패키지) 버전을 검증된 목록으로 고정한다. 없으면 빌드할 때마다
     # 최신 버전을 받아 서로 맞지 않는 조합이 될 수 있다.
-    (ROOT / "build" / "flutter").mkdir(exist_ok=True)
-    shutil.copyfile(ROOT / LOCK_FILE, ROOT / "build" / "flutter" / "pubspec.lock")
+    (build_dir / "flutter").mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / LOCK_FILE, build_dir / "flutter" / "pubspec.lock")
 
     # 이전 포장 결과가 남아 있으면 실패했을 때 옛 앱이 그대로 들어간다.
-    shutil.rmtree(ROOT / "build" / "python-app", ignore_errors=True)
-    (ROOT / "build" / ".hash" / "package").unlink(missing_ok=True)
+    shutil.rmtree(build_dir / "python-app", ignore_errors=True)
+    (build_dir / ".hash" / "package").unlink(missing_ok=True)
 
     local_python = ROOT / "build_env" / "Scripts" / "python.exe"
     python = local_python if local_python.exists() else Path(sys.executable)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-    result = subprocess.run([str(python), "-m", "flet_cli.cli", "build", "apk", "--yes", "--output", str(STAGING_DIR), *sys.argv[1:]], cwd=ROOT, env=env)
+    result = subprocess.run([str(python), "-m", "flet_cli.cli", "build", "apk", "--yes", "--output", str(STAGING_DIR), *options], cwd=project, env=env)
     if result.returncode:
         print("\n[실패] 빌드가 완료되지 않았습니다.")
         return result.returncode
@@ -168,7 +242,8 @@ def main():
         print("\n[실패] APK 파일이 만들어지지 않았습니다.")
         return 1
     previous = ROOT / "build" / "previous_apk"
-    return max(report(publish(add_build_number(path), APK_DIR, previous)) for path in built)
+    apk_dir = GENERAL_APK_DIR if general else APK_DIR
+    return max(report(publish(add_build_number(path), apk_dir, previous), project) for path in built)
 
 
 if __name__ == "__main__":

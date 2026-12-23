@@ -157,7 +157,7 @@ class CalendarRegressionTests(unittest.TestCase):
     def test_settings_menus_share_one_row_style_in_order(self):
         source = Path("main.py").read_text(encoding="utf-8")
         view = source.split("def rebuild_settings_view():")[1].split("contact_edit_dialog =")[0]
-        titles = ["노선지정", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인"]
+        titles = ["ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인"]
         positions = [view.index(title) for title in titles]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(view.count("settings_menu_row("), len(titles))

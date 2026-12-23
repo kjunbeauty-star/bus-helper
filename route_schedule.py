@@ -17,6 +17,9 @@ SERVICE_LABELS = {
     SERVICE_SATURDAY: "토요일",
     SERVICE_SUNDAY_HOLIDAY: "일요일(공휴일)",
 }
+# 범용 버전은 build_apk.py --general이 아래 네 값을 비우거나 바꿔 만든다. DEPOT_ROUTES가 비면 범용이다.
+APP_NAME = "버스캘린더"
+APP_NOTICE = "※ 본 앱은 현직 76번 기사가 만든 미추홀교통과 제물포교통 기사님들을 위한 캘린더형 근무관리 앱입니다."
 DEPOT_ROUTES = {
     "미추홀": ("76", "77", "75", "12"),
     "제물포": ("30", "78", "급행97"),
