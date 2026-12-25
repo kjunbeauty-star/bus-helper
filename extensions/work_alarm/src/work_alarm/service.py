@@ -66,6 +66,14 @@ class WorkAlarmService(ft.Service):
         """이 앱이 만든 자동 백업 중 다운로드 폴더에 남아 있는 개수."""
         return await self._invoke_method("count_backup_files", timeout=30)
 
+    async def get_update_dir(self) -> dict[str, Any]:
+        """새 버전 APK를 받아 둘 앱 전용 임시 폴더."""
+        return await self._invoke_method("get_update_dir")
+
+    async def install_update(self, name: str) -> dict[str, Any]:
+        """받아 둔 APK의 안드로이드 설치 화면을 연다."""
+        return await self._invoke_method("install_update", {"name": name}, timeout=30)
+
     async def read_work_calendar(self) -> dict[str, Any]:
         """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
         return await self._invoke_method("read_work_calendar", timeout=30)

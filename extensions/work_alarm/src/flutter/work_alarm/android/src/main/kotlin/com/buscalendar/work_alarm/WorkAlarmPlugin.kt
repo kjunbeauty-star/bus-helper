@@ -88,6 +88,11 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "requestCalendarSync" -> requestCalendarSync(result)
                 "saveBackupFile" -> saveBackupFile(call, result)
                 "countBackupFiles" -> countBackupFiles(result)
+                "getUpdateDir" -> result.success(mapOf("path" to UpdateInstaller(context).directory().path))
+                "installUpdate" -> {
+                    UpdateInstaller(context).install(call.argument<String>("name") ?: error("name is required"))
+                    result.success(mapOf("opened" to true))
+                }
                 "readWorkCalendar" -> readWorkCalendar(result)
                 "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()

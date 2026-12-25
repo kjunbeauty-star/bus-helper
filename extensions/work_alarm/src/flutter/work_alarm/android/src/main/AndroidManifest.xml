@@ -8,6 +8,8 @@
     <!-- READ는 구글 일정 보기용. WRITE는 근무를 "버스근무" 캘린더로 내보낼 때만 쓴다. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- 앱 안에서 받은 새 버전의 설치 화면을 열 때만 쓴다. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -15,6 +17,16 @@
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
 
     <application>
+        <provider
+            android:name="com.buscalendar.work_alarm.UpdateFileProvider"
+            android:authorities="${applicationId}.work_alarm.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/work_alarm_update_paths" />
+        </provider>
+
         <activity
             android:name="com.buscalendar.work_alarm.AlarmActivity"
             android:enabled="true"

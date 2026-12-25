@@ -557,7 +557,7 @@ async def main(page: ft.Page):
     # ==========================================================
     CALENDAR_GRID_LINE_COLOR = "#E9ECF1"
     # 세로선은 요일과 날짜가 어긋나 보이지 않을 만큼만 아주 연하게 긋는다. 첫 칸 왼쪽에는 긋지 않는다.
-    CALENDAR_COLUMN_LINE_COLOR = "#F3F5F8"
+    CALENDAR_COLUMN_LINE_COLOR = "#F7F8FA"
     CALENDAR_FIRST_CELL_BORDER = ft.Border(top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR))
     CALENDAR_CELL_BORDER = ft.Border(
         top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR), left=ft.BorderSide(1, CALENDAR_COLUMN_LINE_COLOR))
@@ -2378,7 +2378,7 @@ async def main(page: ft.Page):
                               auto_backup_summary()),
             # GitHub에는 회사용만 올라가므로 범용에서는 업데이트를 확인하지 않는다.
             *([] if IS_GENERAL else [settings_menu_row(
-                ft.Icons.SYSTEM_UPDATE_OUTLINED, "업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
+                ft.Icons.SYSTEM_UPDATE_OUTLINED, "업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True, alarm_service),
             )]),
             settings_menu_row(ft.Icons.DELETE_OUTLINED, "근무 초기화", open_reset_popup),
             ft.Container(
@@ -4402,13 +4402,15 @@ async def main(page: ft.Page):
     page.run_task(sync_alarms_on_start)
     page.run_task(sync_online_holidays)
     if is_native_android and not IS_GENERAL:
-        page.run_task(check_for_update, page, url_launcher)
+        page.run_task(check_for_update, page, url_launcher, False, alarm_service)
     page.on_app_lifecycle_state_change = lambda e: page.run_task(handle_app_lifecycle, e)
 
 if os.environ.get("PORT"):
     import uvicorn
     import flet.fastapi as flet_fastapi
     from fastapi import FastAPI, HTTPException
+    from fastapi.responses import HTMLResponse
+    from install_page import INSTALL_PAGE
     from holiday_sync import build_holiday_payload, fetch_official_holidays
 
     web_app = FastAPI()
@@ -4431,6 +4433,11 @@ if os.environ.get("PORT"):
                 print(f"[HolidayAPI] fallback: {exc}", flush=True)
                 _server_holiday_cache[requested_years] = build_holiday_payload(fallback, source="bundled")
         return _server_holiday_cache[requested_years]
+
+    # 앱을 공유할 때 쓰는 설치 안내. 아래 mount보다 먼저 등록해야 열린다.
+    @web_app.get("/install", response_class=HTMLResponse)
+    async def install_guide():
+        return INSTALL_PAGE
 
     web_app.mount("/", flet_fastapi.app(main, assets_dir=os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")))
     uvicorn.run(web_app, host="0.0.0.0", port=int(os.environ["PORT"]))

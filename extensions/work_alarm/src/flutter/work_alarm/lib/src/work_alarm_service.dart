@@ -128,6 +128,18 @@ class WorkAlarmServiceControl extends FletService {
           return await _invokeNativeMap("countBackupFiles");
         }
         return {"supported": false};
+      case "get_update_dir":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("getUpdateDir");
+        }
+        return {"path": ""};
+      case "install_update":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("installUpdate", {
+            "name": args is Map ? args["name"] : null,
+          });
+        }
+        return {"opened": false};
       case "read_work_calendar":
         if (_supportsNativeAndroid) {
           return await _invokeNativeMap("readWorkCalendar");
