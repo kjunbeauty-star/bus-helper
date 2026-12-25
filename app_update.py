@@ -183,11 +183,12 @@ async def clear_update_files(installer):
 async def run_in_app_update(page, launcher, release, installer):
     """크롬을 거치지 않고 앱 안에서 받아 설치 화면을 연다."""
     import flet as ft
+    from app_theme import BLUE, BLUE_BG, LINE, TEXT, TEXT_SOFT
     cancelled = threading.Event()
     received = {"bytes": 0}
-    bar = ft.ProgressBar(value=0, color="#3F6EA8", bgcolor="#E9ECF1", bar_height=6, border_radius=3)
-    status = ft.Text("준비 중…", size=13, color="#1F2937")
-    note = ft.Text("다 받을 때까지 이 화면을 켜 두세요. 근무 기록은 그대로 남습니다.", size=12, color="#6B7280")
+    bar = ft.ProgressBar(value=0, color=BLUE, bgcolor=LINE, bar_height=6, border_radius=3)
+    status = ft.Text("준비 중…", size=13, color=TEXT)
+    note = ft.Text("다 받을 때까지 이 화면을 켜 두세요. 근무 기록은 그대로 남습니다.", size=12, color=TEXT_SOFT)
 
     def cancel(e=None):
         cancelled.set()
@@ -202,7 +203,7 @@ async def run_in_app_update(page, launcher, release, installer):
         await open_update_url(launcher, release)
 
     dialog = ft.AlertDialog(
-        modal=True, title=ft.Text("새 버전 받는 중", size=16, weight="w600", color="#1F2937"),
+        modal=True, title=ft.Text("새 버전 받는 중", size=16, weight="w600", color=TEXT),
         content=ft.Column([bar, status, note], tight=True, spacing=10),
         actions=[ft.TextButton("취소", on_click=cancel)],
     )
@@ -234,7 +235,7 @@ async def run_in_app_update(page, launcher, release, installer):
              "설치 화면에서 '업데이트'를 눌러 주세요.\n\n처음에는 '알 수 없는 앱 설치'를 허용하라는 안내가 나옵니다. "
              "'설정'을 눌러 버스캘린더를 켠 뒤 뒤로 돌아오면 됩니다.\n\n설치 화면이 안 보이면 아래 버튼을 눌러 주세요.",
              [ft.TextButton("닫기", on_click=lambda e: page.pop_dialog()),
-              ft.ElevatedButton("설치 화면 열기", bgcolor="#3F6EA8", color="white", on_click=open_installer)])
+              ft.ElevatedButton("설치 화면 열기", bgcolor=BLUE_BG, color="white", on_click=open_installer)])
         await open_installer()
     except UpdateCancelled:
         return
@@ -246,7 +247,7 @@ async def run_in_app_update(page, launcher, release, installer):
         show("업데이트하지 못했습니다", message, [
             ft.TextButton("닫기", on_click=lambda e: page.pop_dialog()),
             ft.TextButton("크롬으로 받기", on_click=use_browser),
-            ft.ElevatedButton("다시 시도", bgcolor="#3F6EA8", color="white", on_click=retry),
+            ft.ElevatedButton("다시 시도", bgcolor=BLUE_BG, color="white", on_click=retry),
         ])
 
 
@@ -259,6 +260,7 @@ async def open_update_url(launcher, release):
 
 def show_update_dialog(page, launcher, release, installer=None):
     import flet as ft
+    from app_theme import BLUE_BG, TEXT
 
     async def later(e):
         await page.shared_preferences.set(IGNORED_VERSION_KEY, release.tag_name)
@@ -277,7 +279,7 @@ def show_update_dialog(page, launcher, release, installer=None):
 
     dialog = ft.AlertDialog(
         modal=True,
-        title=ft.Text("새 버전이 있습니다", size=16, weight="w600", color="#1F2937"),
+        title=ft.Text("새 버전이 있습니다", size=16, weight="w600", color=TEXT),
         content=ft.Column([
             ft.Text(f"버스캘린더 {release.tag_name} 업데이트가 있습니다.", size=13),
             ft.Text(release.name, size=12, weight="w500"),
@@ -286,7 +288,7 @@ def show_update_dialog(page, launcher, release, installer=None):
         ], tight=True, spacing=8),
         scrollable=True,
         actions=[ft.TextButton("그냥 사용", on_click=later),
-                 ft.ElevatedButton("업데이트", bgcolor="#3F6EA8", color="white", on_click=update,
+                 ft.ElevatedButton("업데이트", bgcolor=BLUE_BG, color="white", on_click=update,
                                    disabled=not bool(release.apk_url))],
     )
     page.show_dialog(dialog)
