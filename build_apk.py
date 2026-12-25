@@ -133,6 +133,8 @@ def check_apk(apk_path, project=ROOT):
         libraries = [name for name in names if name.endswith("/libapp.so")]
         if not libraries or any(b"WorkAlarmService" not in apk.read(name) for name in libraries):
             problems.append("화면 쪽 알람 연결(WorkAlarmService)이 빠졌습니다. 시작할 때 10초 멈춥니다.")
+        if any(b"FixedTextScale" not in apk.read(name) for name in libraries):
+            problems.append("글자 크기 고정(FixedTextScale)이 빠졌습니다. 달력이 나오지 않습니다.")
     return problems
 
 

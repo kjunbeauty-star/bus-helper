@@ -21,7 +21,7 @@ class WorkAlarmServiceTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def setUpClass(cls):
         fake_flet = types.ModuleType("flet")
-        fake_flet.Service = _FakeService
+        fake_flet.Service = fake_flet.LayoutControl = fake_flet.Control = _FakeService
         fake_flet.control = _control
         cls._old_flet = sys.modules.get("flet")
         sys.modules["flet"] = fake_flet
@@ -33,7 +33,7 @@ class WorkAlarmServiceTests(unittest.IsolatedAsyncioTestCase):
     @classmethod
     def tearDownClass(cls):
         sys.path.remove(cls._extension_src)
-        for name in ["work_alarm.service", "work_alarm"]:
+        for name in ["work_alarm.service", "work_alarm.fixed_text_scale", "work_alarm"]:
             sys.modules.pop(name, None)
         if cls._old_flet is None:
             sys.modules.pop("flet", None)

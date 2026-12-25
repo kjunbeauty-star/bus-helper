@@ -54,9 +54,9 @@ from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_
 from alarm_models import AlarmSettings, SCHEMA_VERSION
 
 try:
-    from work_alarm import WorkAlarmService
+    from work_alarm import FixedTextScale, WorkAlarmService
 except ImportError:
-    WorkAlarmService = None
+    WorkAlarmService = FixedTextScale = None
 
 from data_utils import format_phone, normalize_contacts, normalize_input_data, normalize_schedules
 from lunar_utils import get_lunar_marker
@@ -4185,13 +4185,16 @@ async def main(page: ft.Page):
     # 이렇게 하면 본문이 길어져도 하단 메뉴는 항상 화면에 남는다.
     BOTTOM_BAR_HEIGHT = 58
 
+    # 달력과 하단 메뉴는 높이가 정해져 있어, 휴대폰의 글자 크기를 키우면 글자 아래가 잘린다.
+    # 이 둘만 앱이 정한 크기로 그리고 나머지 화면은 휴대폰 설정을 따른다.
+    def fixed_text_scale(content):
+        return FixedTextScale(content=content) if is_native_android and FixedTextScale else content
+
     scrollable_content = ft.Column(
         [
             topbar_back_row,
-            header_nav,
             summary_area_holder,
-            guide_text,
-            calendar_table,
+            fixed_text_scale(ft.Column([header_nav, guide_text, calendar_table], spacing=0)),
             input_zone_container,
             contacts_subtab_bar,
             contacts_content_host,
@@ -4203,7 +4206,7 @@ async def main(page: ft.Page):
     )
 
     bottom_bar = ft.Container(
-        content=nav_canvas,
+        content=fixed_text_scale(nav_canvas),
         height=BOTTOM_BAR_HEIGHT,
         padding=ft.Padding.only(bottom=4),
     )
