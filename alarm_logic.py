@@ -147,6 +147,52 @@ def build_desired_alarms(
     return alarms
 
 
+def next_work_line(
+    *,
+    get_day_info: Callable[[str], Mapping[str, Any]],
+    work_statuses: Iterable[str],
+    settings: AlarmSettings,
+    timezone: tzinfo,
+    now: datetime,
+    days: int = 60,
+) -> str:
+    """아직 시작하지 않은 가장 가까운 근무를 한 줄로 적는다. 없으면 빈 글자.
+
+    첫탕 시간을 모르는 오늘 근무는 지났는지 알 수 없으므로 오늘 하루 보여준다.
+    """
+    today = now.date()
+    for offset in range(days):
+        work_date = today + timedelta(days=offset)
+        info = get_day_info(work_date.isoformat())
+        status = info.get("status", "")
+        if status not in work_statuses:
+            continue
+        start_time = str(info.get("start_time", "") or "")
+        if offset == 0 and start_time:
+            try:
+                if datetime.combine(work_date, _parse_alarm_time(start_time), tzinfo=timezone) <= now:
+                    continue
+            except ValueError:
+                pass
+        day = {0: "오늘", 1: "내일", 2: "모레"}.get(
+            offset, f"{work_date.month}/{work_date.day}({'월화수목금토일'[work_date.weekday()]})")
+        parts = [" ".join(filter(None, [day, status, start_time]))]
+        if info.get("order_no") and status in ("오전", "오후", "전일", "근무"):
+            parts.append(f"{info['order_no']}번")
+        if settings.enabled:
+            # 실제 예약과 같은 계산을 써서 화면과 울리는 시각이 달라지지 않게 한다.
+            alarms = build_desired_alarms(
+                start_date=work_date, days=1, get_day_info=get_day_info,
+                settings=settings, timezone=timezone, now=now,
+            )
+            if alarms:
+                parts.append(f"알람 {datetime.fromtimestamp(alarms[0].trigger_at / 1000, timezone):%H:%M}")
+            elif offset:  # 오늘은 이미 울렸을 수 있어 없다고 적지 않는다.
+                parts.append("알람 없음")
+        return " · ".join(parts)
+    return ""
+
+
 def add_event_alarms(
     work_alarms: Iterable[AlarmEntry],
     events: list[Mapping[str, Any]],

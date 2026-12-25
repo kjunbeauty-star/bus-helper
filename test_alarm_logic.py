@@ -1,11 +1,41 @@
 import unittest
 from datetime import date, datetime, timedelta, timezone
 
-from alarm_logic import build_desired_alarms, build_reconcile_plan, is_expired_date_alarm
+from alarm_logic import build_desired_alarms, build_reconcile_plan, is_expired_date_alarm, next_work_line
 from alarm_models import AlarmEntry, AlarmSettings
 
 
 KST = timezone(timedelta(hours=9))
+
+
+class NextWorkLineTests(unittest.TestCase):
+    def line(self, days, hour=9, enabled=True):
+        return next_work_line(
+            get_day_info=lambda key: days.get(key, {"status": ""}), work_statuses={"오전", "오후", "교육"},
+            settings=AlarmSettings(enabled=enabled, morning_time="04:00", afternoon_time="12:00"),
+            timezone=KST, now=datetime(2026, 12, 25, hour, 0, tzinfo=KST),
+        )
+
+    def test_tomorrow_with_order_and_relative_alarm(self):
+        days = {"2026-12-25": {"status": "휴무"}, "2026-12-26": {
+            "status": "오후", "start_time": "16:05", "order_no": "5",
+            "alarm_mode": "relative", "alarm_offset_minutes": 60}}
+        self.assertEqual(self.line(days), "내일 오후 16:05 · 5번 · 알람 15:05")
+        self.assertEqual(self.line(days, enabled=False), "내일 오후 16:05 · 5번")
+        days["2026-12-26"]["alarm_mode"] = "off"
+        self.assertEqual(self.line(days), "내일 오후 16:05 · 5번 · 알람 없음")
+
+    def test_today_until_the_first_trip_starts(self):
+        days = {"2026-12-25": {"status": "오후", "start_time": "16:05"},
+                "2026-12-28": {"status": "오전", "start_time": "05:21"}}
+        self.assertEqual(self.line(days), "오늘 오후 16:05 · 알람 12:00")
+        self.assertEqual(self.line(days, hour=13), "오늘 오후 16:05")
+        self.assertEqual(self.line(days, hour=17), "12/28(월) 오전 05:21 · 알람 04:00")
+
+    def test_work_without_time_and_no_work(self):
+        self.assertEqual(self.line({"2026-12-27": {"status": "교육"}}), "모레 교육 · 알람 없음")
+        self.assertEqual(self.line({"2026-12-25": {"status": "오전", "start_time": ""}}, hour=20), "오늘 오전")
+        self.assertEqual(self.line({"2026-12-26": {"status": "휴무"}}), "")
 
 
 class AlarmLogicTests(unittest.TestCase):

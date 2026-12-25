@@ -45,7 +45,7 @@ from work_export import (
     CALENDAR_NAME, build_entries, change_count, export_window, normalize_export_settings,
     plan_changes, plan_delete_all,
 )
-from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm
+from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm, next_work_line
 from alarm_models import AlarmSettings, SCHEMA_VERSION
 
 try:
@@ -2399,6 +2399,7 @@ async def main(page: ft.Page):
             contacts_content_host.visible = False
 
         if tab_name == "달력":
+            refresh_next_work()  # 설정에서 바꾼 알람 시간을 반영한다.
             header_nav.visible, summary_area.visible, guide_text.visible, calendar_grid.visible, input_zone_container.visible, phonebook_zone_container.visible, setting_column.visible, settings_zone_container.visible, weeks_header.visible = True, False, True, True, False, False, False, False, True
         elif tab_name == "근무현황":
             topbar_title.value = "📊 근무현황"
@@ -3199,12 +3200,25 @@ async def main(page: ft.Page):
         return cleared
 
 
+    def refresh_next_work():
+        """달력 위에 다음 근무를 적는다. 입력된 근무가 없으면 사용법을 안내한다."""
+        line = next_work_line(
+            get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES,
+            settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
+        )
+        next_work_text.value = f"🚌 {line}" if line else "💡 날짜를 터치하여 근무를 입력 또는 수정하세요."
+        next_work_text.size = fit_text_size(
+            next_work_text.value, (page.width or 400) - 24, 14 if line else 12, 10, bold=bool(line))
+        next_work_text.weight = "bold" if line else "normal"
+        next_work_text.color = "#1E3A8A" if line else "#475569"
+
     def rebuild_interface():
         nonlocal USER_SCHEDULES, MANGEUN_TARGETS
         ensure_device_calendar()
         today = datetime.now(KST)
         if clear_expired_date_alarms(today):
             page.run_task(save_all_to_client_storage)
+        refresh_next_work()
         today_y, today_m, today_d = today.year, today.month, today.day
         month_title.value = f"{current['year']}년 {current['month']}월"
         today_month_button.visible = not (
@@ -4040,8 +4054,9 @@ async def main(page: ft.Page):
         reset_confirm_popup_layer.visible = True
         page.update()
 
+    next_work_text = ft.Text("", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
     guide_text = ft.Row([
-        ft.Container(content=ft.Text("💡 날짜를 터치하여 근무를 입력 또는 수정하세요.", size=12, color="#475569"), padding=ft.Padding.only(left=8, bottom=0), expand=1),
+        ft.Container(content=next_work_text, padding=ft.Padding.only(left=8, bottom=0), expand=1),
     ], alignment="spaceBetween", height=28)
 
     # 긴급연락처 신규 등록 폼 컴포넌트
