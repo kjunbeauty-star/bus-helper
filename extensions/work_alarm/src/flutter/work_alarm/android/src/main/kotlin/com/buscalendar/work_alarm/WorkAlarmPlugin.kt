@@ -87,6 +87,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "readDeviceCalendar" -> readDeviceCalendar(call, result)
                 "requestCalendarSync" -> requestCalendarSync(result)
                 "saveBackupFile" -> saveBackupFile(call, result)
+                "countBackupFiles" -> countBackupFiles(result)
                 "readWorkCalendar" -> readWorkCalendar(result)
                 "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()
@@ -265,6 +266,14 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
         runInBackground(result) {
             mapOf("supported" to true, "kept" to BackupFileWriter(context).save(name, content, keep))
         }
+    }
+
+    private fun countBackupFiles(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.success(mapOf("supported" to false))
+            return
+        }
+        runInBackground(result) { mapOf("supported" to true, "count" to BackupFileWriter(context).count()) }
     }
 
     private fun readWorkCalendar(result: MethodChannel.Result) {

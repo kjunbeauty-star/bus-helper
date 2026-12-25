@@ -636,15 +636,14 @@ async def main(page: ft.Page):
 
     def close_pattern_popup(e):
         pattern_popup_layer.visible = False
-        pattern_select_box.content.value, pattern_select_box.content.color = "선택 / 변경", "white"
         page.update()
 
     def finish_pattern_apply(e):
         # ✅ 적용 완료 화면에서 확인을 누르면 설정화면에 머무르지 않고 바로 달력으로 이동해서
         # 방금 적용된 근무형태가 실제로 반영된 걸 바로 눈으로 확인할 수 있게 함
         pattern_popup_layer.visible = False
-        pattern_select_box.content.value, pattern_select_box.content.color = "선택 / 변경", "white"
-        navigate_to("/")
+        # navigate_to("/")로 가면 라우터가 설정에 머문 것으로 알아 설정 메뉴가 다시 눌리지 않는다.
+        page.go("/")
         page.update()
 
     def back_to_slot_list(e):
@@ -802,7 +801,6 @@ async def main(page: ft.Page):
 
     def pick_pattern_name(name):
         pattern_name_popup_layer.visible = False
-        pattern_select_box.content.value, pattern_select_box.content.color = "선택 / 변경", "white"
         open_pattern_popup(name)
 
     def pick_direct_input(e=None):
@@ -822,12 +820,6 @@ async def main(page: ft.Page):
         pattern_name_popup_layer.visible = True
         page.update()
 
-    pattern_select_box = flat_button(
-        content=ft.Text("선택 / 변경", size=13, color="white"),
-        width=112, height=32, bgcolor="#3F6EA8", color="white",
-        style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
-        on_click=open_pattern_name_popup,
-    )
     pattern_status_text = ft.Text("", size=12, color="#6B7280")
 
     def format_sync_time(epoch_millis):
@@ -1741,7 +1733,11 @@ async def main(page: ft.Page):
         try:
             now = datetime.now(KST)
             data = collect_backup_data()
-            if not auto_backup_due(auto_backup_state, data, now):
+            kept = None
+            if auto_backup_state["enabled"] and auto_backup_state["last"]:
+                # 사용자가 모르고 지웠으면 일주일을 기다리지 않고 바로 다시 만든다.
+                kept = (await alarm_service.count_backup_files()).get("count")
+            if not auto_backup_due(auto_backup_state, data, now, kept):
                 return
             result = await alarm_service.save_backup_file(
                 auto_backup_file_name(now),
@@ -2315,14 +2311,16 @@ async def main(page: ft.Page):
                           style=ft.ButtonStyle(color="#C2574F")),
         ]
 
-    def settings_menu_row(icon, title, on_click, summary=None):
-        """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다. summary는 글자나 ft.Text."""
+    def settings_menu_row(icon, title, on_click, summary=None, note=None):
+        """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다. summary는 오른쪽, note는 제목 아래에 쓴다."""
         if isinstance(summary, str):
             summary = ft.Text(summary, size=12, color="#6B7280")
         return ft.Container(
             content=ft.Row([
                 ft.Icon(icon, size=20, color="#6B7280"),
-                ft.Text(title, size=14, color="#1F2937", expand=True),
+                ft.Column([
+                    ft.Text(title, size=14, color="#1F2937"), *([note] if note else []),
+                ], spacing=2, tight=True, expand=True),
                 *([summary] if summary else []),
                 ft.Icon(ft.Icons.CHEVRON_RIGHT, size=18, color="#C3CAD3"),
             ], spacing=12, vertical_alignment="center"),
@@ -2338,16 +2336,12 @@ async def main(page: ft.Page):
             item for item in pattern_state.get("history", [])
             if item.get("effective_month", ALL_MONTHS) > current_month_key
         ]
-        if active_segment:
-            pattern_status_text.value = f"현재 적용중: {active_segment['name']}"
-        else:
-            pattern_status_text.value = "적용된 반복 근무 패턴이 없습니다."
+        # 고른 뒤에는 안내 문구만 보여주고, 고르지 않았으면 다른 메뉴처럼 "선택 안 함"만 적는다.
+        pattern_lines = [f"현재 적용중: {active_segment['name']}"] if active_segment else []
         if future_segments:
             next_segment = sorted(future_segments, key=lambda item: item["effective_month"])[0]
-            pattern_status_text.value += (
-                f"\n{next_segment['effective_month']}월부터: {next_segment['name']}"
-            )
-        pattern_select_box.content.value, pattern_select_box.content.color = "선택 / 변경", "white"
+            pattern_lines.append(f"{next_segment['effective_month']}월부터: {next_segment['name']}")
+        pattern_status_text.value = "\n".join(pattern_lines)
         settings_zone_container.controls.clear()
         alarm_settings_summary_text.value = "사용 중" if alarm_settings_state["enabled"] else "사용 안 함"
         settings_zone_container.controls.extend([
@@ -2358,14 +2352,13 @@ async def main(page: ft.Page):
                         size=11,
                         color="#6B7280",
                     ),
-                    ft.Text("근무형태 (반복 근무 패턴)", size=13, weight="w500", color="#1F2937"),
-                    pattern_status_text,
-                    ft.Row([
-                        ft.Text("패턴 선택:", size=12, color="#6B7280"),
-                        pattern_select_box,
-                    ], spacing=10, vertical_alignment="center"),
                 ], spacing=8, tight=True, horizontal_alignment="stretch"),
                 padding=12, bgcolor="#F8F9FB", border_radius=8, border=ft.Border.all(1, "#E9ECF1"),
+            ),
+            settings_menu_row(
+                ft.Icons.EVENT_REPEAT_OUTLINED, "근무형태", open_pattern_name_popup,
+                None if pattern_status_text.value else "선택 안 함",
+                note=pattern_status_text if pattern_status_text.value else None,
             ),
             settings_menu_row(
                 ft.Icons.DIRECTIONS_BUS_OUTLINED, ROUTE_MENU_TITLE, show_route_list,

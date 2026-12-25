@@ -43,6 +43,9 @@ internal class BackupFileWriter(private val context: Context) {
         return minOf(files.size, keep)
     }
 
+    /** 휴지통으로 옮긴 파일은 조회되지 않으므로 지운 것으로 친다. */
+    fun count(): Int = ownBackups().size
+
     /** 이 앱이 자동으로 만든 백업만, 최근 것부터. 사용자가 직접 저장한 파일은 이름이 달라 빠진다. */
     private fun ownBackups(): List<Long> {
         val ids = mutableListOf<Long>()

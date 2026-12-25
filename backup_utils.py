@@ -148,11 +148,14 @@ def normalize_auto_backup(value):
     return {"enabled": value.get("enabled") is not False, "last": last, "failed": value.get("failed") is True}
 
 
-def auto_backup_due(state, data, now):
-    """지금 자동 백업을 할 때인지. 근무가 비어 있으면 좋은 백업을 밀어내지 않도록 하지 않는다."""
+def auto_backup_due(state, data, now, kept=None):
+    """지금 자동 백업을 할 때인지. 근무가 비어 있으면 좋은 백업을 밀어내지 않도록 하지 않는다.
+
+    kept는 휴대폰에 남아 있는 자동 백업 개수(모르면 None)다.
+    """
     if not state["enabled"] or not data["schedules"]:
         return False
-    if state["failed"] or not state["last"]:
+    if state["failed"] or not state["last"] or kept == 0:
         return True
     last = datetime.fromisoformat(state["last"])
     # 휴대폰 시계가 뒤로 가면 다음 백업이 한없이 미뤄지므로 미래 날짜는 무시한다.

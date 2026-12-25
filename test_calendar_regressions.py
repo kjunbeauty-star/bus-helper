@@ -157,7 +157,7 @@ class CalendarRegressionTests(unittest.TestCase):
     def test_settings_menus_share_one_row_style_in_order(self):
         source = Path("main.py").read_text(encoding="utf-8")
         view = source.split("def rebuild_settings_view():")[1].split("contact_edit_dialog =")[0]
-        titles = ["ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인", "근무 초기화"]
+        titles = ["\"근무형태\"", "ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인", "근무 초기화"]
         positions = [view.index(title) for title in titles]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(view.count("settings_menu_row("), len(titles))
@@ -173,6 +173,11 @@ class CalendarRegressionTests(unittest.TestCase):
         self.assertIn("opacity=1 if cell_date.month == current['month'] else", draw)
         # 근무·휴무 수는 이번 달 날짜만 센다.
         self.assertIn("for d in range(1, days_in_month + 1)]", draw)
+
+    def test_nothing_returns_to_calendar_without_the_router(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        code = [line for line in source.splitlines() if not line.strip().startswith("#")]
+        self.assertFalse([line for line in code if 'navigate_to("/")' in line])
 
     def test_settings_menu_accepts_text_summary(self):
         source = Path("main.py").read_text(encoding="utf-8")

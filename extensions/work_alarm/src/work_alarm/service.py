@@ -62,6 +62,10 @@ class WorkAlarmService(ft.Service):
             "save_backup_file", {"name": name, "content": content, "keep": keep}, timeout=30,
         )
 
+    async def count_backup_files(self) -> dict[str, Any]:
+        """이 앱이 만든 자동 백업 중 다운로드 폴더에 남아 있는 개수."""
+        return await self._invoke_method("count_backup_files", timeout=30)
+
     async def read_work_calendar(self) -> dict[str, Any]:
         """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
         return await self._invoke_method("read_work_calendar", timeout=30)

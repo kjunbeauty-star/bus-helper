@@ -182,6 +182,9 @@ class AutoBackupTests(unittest.TestCase):
         self.assertTrue(due(self.state(last=week), sample(), NOW))
         self.assertFalse(due(self.state(last=recent), sample(), NOW))
         self.assertTrue(due(self.state(last=recent, failed=True), sample(), NOW))
+        self.assertTrue(due(self.state(last=recent), sample(), NOW, kept=0))
+        self.assertFalse(due(self.state(last=recent), sample(), NOW, kept=1))
+        self.assertFalse(due(self.state(last=recent, enabled=False), sample(), NOW, kept=0))
         self.assertTrue(due(self.state(last=(NOW + timedelta(days=90)).isoformat()), sample(), NOW))
         self.assertFalse(due(self.state(), empty(), NOW))
         self.assertFalse(due(self.state(enabled=False), sample(), NOW))
@@ -190,8 +193,11 @@ class AutoBackupTests(unittest.TestCase):
         for value in (None, [], {"last": "x"}, {"last": 3}, {"last": "2026-12-22"}):
             self.assertEqual(backup.normalize_auto_backup(value), {"enabled": True, "last": "", "failed": False})
 
-    def run_once(self, reply, **state):
+    def run_once(self, reply, kept=1, **state):
         calls = []
+
+        async def count_backup_files():
+            return {"supported": True, "count": kept}
 
         async def save_backup_file(name, content, keep):
             calls.append((name, content, keep))
@@ -202,7 +208,7 @@ class AutoBackupTests(unittest.TestCase):
         async def noop():
             pass
         scope = dict(
-            alarm_service=NS(save_backup_file=save_backup_file), auto_backup_state=self.state(**state),
+            alarm_service=NS(save_backup_file=save_backup_file, count_backup_files=count_backup_files), auto_backup_state=self.state(**state),
             auto_backup_runtime={"busy": False, "supported": True}, datetime=datetime, KST=KST,
             collect_backup_data=sample, build_backup=build_backup, get_current_app_version=lambda: "2.0.0",
             auto_backup_due=backup.auto_backup_due, auto_backup_file_name=backup.auto_backup_file_name,
@@ -221,6 +227,11 @@ class AutoBackupTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(parse_backup(calls[0][1].encode("utf-8"))[0], sample())
         self.assertFalse(scope["auto_backup_state"]["failed"])
+
+    def test_deleted_backup_is_made_again_at_once(self):
+        recent = (datetime.now(KST) - timedelta(days=1)).isoformat()
+        self.assertEqual(len(self.run_once({"supported": True}, kept=1, last=recent)[0]), 0)
+        self.assertGreater(len(self.run_once({"supported": True}, kept=0, last=recent)[0]), 0)
 
     def test_failure_is_shown_and_retried(self):
         calls, scope = self.run_once(RuntimeError("disk full"))
