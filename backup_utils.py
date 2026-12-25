@@ -1,7 +1,7 @@
 """백업 파일 만들기와 검사. 화면·저장소와 무관한 순수 로직만 둔다."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import re
 
@@ -128,6 +128,35 @@ def parse_backup(raw, current_events=()):
 
 def backup_file_name(now):
     return f"버스캘린더_백업_{now:%Y%m%d_%H%M}.json"
+
+
+AUTO_BACKUP_INTERVAL = timedelta(days=7)
+AUTO_BACKUP_KEEP = 5
+
+
+def auto_backup_file_name(now):
+    return f"버스캘린더_자동백업_{now:%Y%m%d_%H%M}.json"
+
+
+def normalize_auto_backup(value):
+    value = value if isinstance(value, dict) else {}
+    try:
+        last = datetime.fromisoformat(value.get("last") or "")
+        last = last.isoformat(timespec="seconds") if last.tzinfo else ""
+    except (TypeError, ValueError):
+        last = ""
+    return {"enabled": value.get("enabled") is not False, "last": last, "failed": value.get("failed") is True}
+
+
+def auto_backup_due(state, data, now):
+    """지금 자동 백업을 할 때인지. 근무가 비어 있으면 좋은 백업을 밀어내지 않도록 하지 않는다."""
+    if not state["enabled"] or not data["schedules"]:
+        return False
+    if state["failed"] or not state["last"]:
+        return True
+    last = datetime.fromisoformat(state["last"])
+    # 휴대폰 시계가 뒤로 가면 다음 백업이 한없이 미뤄지므로 미래 날짜는 무시한다.
+    return last > now or now - last >= AUTO_BACKUP_INTERVAL
 
 
 def summarize(data):

@@ -169,5 +169,80 @@ class RestoreFlowTests(unittest.TestCase):
                 self.assertNotIn("bus_helper_join_date", store)
 
 
+
+class AutoBackupTests(unittest.TestCase):
+    def state(self, **values):
+        return backup.normalize_auto_backup(values)
+
+    def test_runs_weekly_but_never_with_empty_schedules(self):
+        due = backup.auto_backup_due
+        week = (NOW - timedelta(days=7)).isoformat()
+        recent = (NOW - timedelta(days=6, hours=23)).isoformat()
+        self.assertTrue(due(self.state(), sample(), NOW))
+        self.assertTrue(due(self.state(last=week), sample(), NOW))
+        self.assertFalse(due(self.state(last=recent), sample(), NOW))
+        self.assertTrue(due(self.state(last=recent, failed=True), sample(), NOW))
+        self.assertTrue(due(self.state(last=(NOW + timedelta(days=90)).isoformat()), sample(), NOW))
+        self.assertFalse(due(self.state(), empty(), NOW))
+        self.assertFalse(due(self.state(enabled=False), sample(), NOW))
+
+    def test_broken_state_is_safe(self):
+        for value in (None, [], {"last": "x"}, {"last": 3}, {"last": "2026-12-22"}):
+            self.assertEqual(backup.normalize_auto_backup(value), {"enabled": True, "last": "", "failed": False})
+
+    def run_once(self, reply, **state):
+        calls = []
+
+        async def save_backup_file(name, content, keep):
+            calls.append((name, content, keep))
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+
+        async def noop():
+            pass
+        scope = dict(
+            alarm_service=NS(save_backup_file=save_backup_file), auto_backup_state=self.state(**state),
+            auto_backup_runtime={"busy": False, "supported": True}, datetime=datetime, KST=KST,
+            collect_backup_data=sample, build_backup=build_backup, get_current_app_version=lambda: "2.0.0",
+            auto_backup_due=backup.auto_backup_due, auto_backup_file_name=backup.auto_backup_file_name,
+            AUTO_BACKUP_KEEP=5, store_auto_backup_state=noop, rebuild_settings_view=lambda: None,
+            settings_menu_popup_layer=NS(visible=False), page=NS(update=lambda: None),
+        )
+        tree = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+        node = next(n for n in ast.walk(tree) if getattr(n, "name", "") == "run_auto_backup")
+        exec(compile(ast.Module([node], []), "main.py", "exec"), scope)
+        asyncio.run(scope["run_auto_backup"]())
+        asyncio.run(scope["run_auto_backup"]())
+        return calls, scope
+
+    def test_saved_file_can_be_restored_and_is_not_repeated(self):
+        calls, scope = self.run_once({"supported": True, "kept": 1})
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(parse_backup(calls[0][1].encode("utf-8"))[0], sample())
+        self.assertFalse(scope["auto_backup_state"]["failed"])
+
+    def test_failure_is_shown_and_retried(self):
+        calls, scope = self.run_once(RuntimeError("disk full"))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(scope["auto_backup_state"]["failed"])
+        self.assertEqual(scope["auto_backup_state"]["last"], "")
+
+    def test_old_android_is_reported_as_unsupported(self):
+        calls, scope = self.run_once({"supported": False})
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(scope["auto_backup_runtime"]["supported"])
+
+    def test_native_side_prunes_only_after_saving_and_logs_no_content(self):
+        root = Path("extensions/work_alarm/src/flutter/work_alarm")
+        kotlin = (root / "android/src/main/kotlin/com/buscalendar/work_alarm/BackupFileWriter.kt").read_text(encoding="utf-8")
+        self.assertLess(kotlin.index("IS_PENDING, 0"), kotlin.index("files.drop(keep)"))
+        self.assertIn('"버스캘린더_자동백업_"', kotlin)
+        self.assertTrue(backup.auto_backup_file_name(NOW).startswith("버스캘린더_자동백업_"))
+        self.assertFalse(backup.backup_file_name(NOW).startswith("버스캘린더_자동백업_"))
+        dart = (root / "lib/src/work_alarm_service.dart").read_text(encoding="utf-8")
+        self.assertNotIn("$args", dart)
+
+
 if __name__ == "__main__":
     unittest.main()

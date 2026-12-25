@@ -86,6 +86,7 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                 "openAppSettings" -> result.success(openAppSettings())
                 "readDeviceCalendar" -> readDeviceCalendar(call, result)
                 "requestCalendarSync" -> requestCalendarSync(result)
+                "saveBackupFile" -> saveBackupFile(call, result)
                 "readWorkCalendar" -> readWorkCalendar(result)
                 "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()
@@ -250,6 +251,20 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
             return
         }
         runInBackground(result) { mapOf("accounts" to DeviceCalendarReader(context).requestGoogleSync()) }
+    }
+
+    private fun saveBackupFile(call: MethodCall, result: MethodChannel.Result) {
+        // Android 9 이하는 저장소 권한이 따로 필요해 지원하지 않는다.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.success(mapOf("supported" to false))
+            return
+        }
+        val name = call.argument<String>("name") ?: error("name is required")
+        val content = call.argument<String>("content") ?: error("content is required")
+        val keep = (call.argument<Number>("keep") ?: error("keep is required")).toInt()
+        runInBackground(result) {
+            mapOf("supported" to true, "kept" to BackupFileWriter(context).save(name, content, keep))
+        }
     }
 
     private fun readWorkCalendar(result: MethodChannel.Result) {

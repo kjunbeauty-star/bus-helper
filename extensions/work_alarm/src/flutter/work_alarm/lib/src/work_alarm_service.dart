@@ -17,7 +17,8 @@ class WorkAlarmServiceControl extends FletService {
   }
 
   Future<dynamic> _invokeMethod(String name, dynamic args) async {
-    debugPrint("WorkAlarmService.$name($args)");
+    // 연락처 같은 개인정보가 휴대폰 기록에 남지 않도록 내용은 적지 않는다.
+    debugPrint("WorkAlarmService.$name");
     switch (name) {
       case "ping":
         return {
@@ -114,6 +115,14 @@ class WorkAlarmServiceControl extends FletService {
           return await _invokeNativeMap("requestCalendarSync");
         }
         return {"accounts": 0};
+      case "save_backup_file":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap(
+            "saveBackupFile",
+            Map<String, dynamic>.from(args as Map),
+          );
+        }
+        return {"supported": false};
       case "read_work_calendar":
         if (_supportsNativeAndroid) {
           return await _invokeNativeMap("readWorkCalendar");

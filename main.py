@@ -14,9 +14,13 @@ import json
 from annual_leave import calculate_annual_leave, calculate_pay_grade, parse_join_date
 from app_update import check_for_update, get_current_app_version
 from backup_utils import (
+    AUTO_BACKUP_KEEP,
     BackupError,
+    auto_backup_due,
+    auto_backup_file_name,
     backup_file_name,
     build_backup,
+    normalize_auto_backup,
     normalize_backup_data,
     parse_backup,
     summarize,
@@ -112,6 +116,7 @@ STORAGE_EVENTS_KEY = "bus_helper_events"
 STORAGE_DEVICE_CALENDAR_KEY = "bus_helper_device_calendar"
 STORAGE_WORK_EXPORT_KEY = "bus_helper_work_export"
 STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
+STORAGE_AUTO_BACKUP_KEY = "bus_helper_auto_backup"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
 )
@@ -306,6 +311,10 @@ async def main(page: ft.Page):
         join_date_state = {"value": ""}
     ONLINE_HOLIDAYS = safe_json_load(saved_online_holidays, dict, {})
     restore_undo_state = {"value": await page.shared_preferences.get(STORAGE_RESTORE_UNDO_KEY) or ""}
+    auto_backup_state = normalize_auto_backup(
+        safe_json_load(await page.shared_preferences.get(STORAGE_AUTO_BACKUP_KEY), dict, {})
+    )
+    auto_backup_runtime = {"busy": False, "supported": is_native_android}
     alarm_settings_state = AlarmSettings.from_dict(
         safe_json_load(saved_alarm_settings, dict, {})
     ).to_dict()
@@ -1716,6 +1725,79 @@ async def main(page: ft.Page):
         if path or page.web:
             show_backup_message("백업 완료", "백업 파일을 저장했습니다.\n연락처가 들어 있으니 다른 사람에게 보내지 마세요.")
 
+    async def store_auto_backup_state():
+        await page.shared_preferences.set(STORAGE_AUTO_BACKUP_KEY, json.dumps(auto_backup_state))
+
+    async def run_auto_backup():
+        """일주일에 한 번 다운로드 폴더에 백업한다. 실패하면 다음에 앱을 열 때 다시 한다."""
+        if alarm_service is None or auto_backup_runtime["busy"] or not auto_backup_runtime["supported"]:
+            return
+        auto_backup_runtime["busy"] = True
+        try:
+            now = datetime.now(KST)
+            data = collect_backup_data()
+            if not auto_backup_due(auto_backup_state, data, now):
+                return
+            result = await alarm_service.save_backup_file(
+                auto_backup_file_name(now),
+                build_backup(data, now, get_current_app_version()).decode("utf-8"), AUTO_BACKUP_KEEP,
+            )
+            if not result.get("supported"):
+                auto_backup_runtime["supported"] = False
+            else:
+                auto_backup_state.update(last=now.isoformat(timespec="seconds"), failed=False)
+                await store_auto_backup_state()
+        except Exception as exc:
+            print(f"[Backup] auto backup failed: {exc}", flush=True)
+            auto_backup_state["failed"] = True
+        finally:
+            auto_backup_runtime["busy"] = False
+        rebuild_settings_view()
+        if settings_menu_popup_layer.visible and settings_menu_state["build"] is build_backup_menu:
+            refresh_settings_menu_popup()
+        page.update()
+
+    async def toggle_auto_backup(e):
+        auto_backup_state["enabled"] = bool(e.control.value)
+        await store_auto_backup_state()
+        refresh_settings_menu_popup()
+        rebuild_settings_view()
+        page.update()
+        await run_auto_backup()
+
+    def auto_backup_summary():
+        if not auto_backup_runtime["supported"]:
+            return None
+        if not auto_backup_state["enabled"]:
+            return "자동 꺼짐"
+        if auto_backup_state["failed"]:
+            return "자동 백업 실패"
+        return f"자동 {datetime.fromisoformat(auto_backup_state['last']):%m.%d}" if auto_backup_state["last"] else "자동 켜짐"
+
+    def build_auto_backup_section():
+        if not auto_backup_runtime["supported"]:
+            return [ft.Text(
+                "이 기기에서는 자동 백업을 할 수 없습니다. 가끔 백업하기를 눌러 주세요.", size=12, color="#6B7280",
+            )]
+        if auto_backup_state["failed"]:
+            note, color = "지난 자동 백업에 실패했습니다. 앱을 다시 열 때 또 시도합니다.", "#C2574F"
+        elif auto_backup_state["last"]:
+            note, color = f"마지막 자동 백업: {datetime.fromisoformat(auto_backup_state['last']):%Y.%m.%d %H:%M}", "#1F2937"
+        else:
+            note, color = "아직 자동으로 백업한 적이 없습니다.", "#6B7280"
+        return [
+            ft.Row([
+                ft.Text("일주일마다 자동 백업", size=14, weight="w500", color="#1F2937", expand=True),
+                ft.Switch(value=auto_backup_state["enabled"], active_color="#3F6EA8", on_change=toggle_auto_backup),
+            ], vertical_alignment="center"),
+            ft.Text(note, size=12, color=color),
+            ft.Text(
+                f"내 파일 → 다운로드 → 버스캘린더 폴더에 최근 {AUTO_BACKUP_KEEP}개를 남깁니다. "
+                "앱을 지워도 남아 있습니다. 연락처가 들어 있으니 다른 사람에게 보내지 마세요.",
+                size=11, color="#6B7280",
+            ),
+        ]
+
     async def pick_backup_file(e=None):
         try:
             files = await file_picker.pick_files(
@@ -1868,6 +1950,7 @@ async def main(page: ft.Page):
                 backup_button("백업하기", "#3F6EA8", lambda e: page.run_task(save_backup_file)),
                 backup_button("복원하기", SOFT_BUTTON, lambda e: page.run_task(pick_backup_file)),
             ], spacing=8),
+            *build_auto_backup_section(),
         ]
         if restore_undo_state["value"]:
             controls.append(ft.TextButton(
@@ -2228,7 +2311,9 @@ async def main(page: ft.Page):
         ]
 
     def settings_menu_row(icon, title, on_click, summary=None):
-        """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다."""
+        """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다. summary는 글자나 ft.Text."""
+        if isinstance(summary, str):
+            summary = ft.Text(summary, size=12, color="#6B7280")
         return ft.Container(
             content=ft.Row([
                 ft.Icon(icon, size=20, color="#6B7280"),
@@ -2291,7 +2376,8 @@ async def main(page: ft.Page):
                 ft.Text(work_export_summary(), size=12, color="#6B7280"),
             ),
             settings_menu_row(ft.Icons.BEACH_ACCESS_OUTLINED, "연차계산", open_annual_leave_menu),
-            settings_menu_row(ft.Icons.SAVE_OUTLINED, "백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
+            settings_menu_row(ft.Icons.SAVE_OUTLINED, "백업 복원", lambda e: open_settings_menu_popup(build_backup_menu),
+                              auto_backup_summary()),
             # GitHub에는 회사용만 올라가므로 범용에서는 업데이트를 확인하지 않는다.
             *([] if IS_GENERAL else [settings_menu_row(
                 ft.Icons.SYSTEM_UPDATE_OUTLINED, "업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
@@ -3363,7 +3449,7 @@ async def main(page: ft.Page):
                         height=calendar_status_size * 1.5, alignment=ft.Alignment.CENTER,
                         margin=ft.Margin.symmetric(horizontal=2),
                     )
-                time_text = ft.Text(start_time, size=calendar_time_size, weight="w500", color="#1F2937", no_wrap=True) if start_time and status != "휴무" else None
+                time_text = ft.Text(start_time, size=calendar_time_size, color="#6B7280", no_wrap=True) if start_time and status != "휴무" else None
                 time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
                 departure = departure_for(date_key, day_info)
                 departure_display = ft.Row([ft.Text(
@@ -4302,6 +4388,7 @@ async def main(page: ft.Page):
         device_calendar_state["window"] = None
         rebuild_interface()
         await reconcile_alarms("app_resumed")
+        await run_auto_backup()
 
     # 화면을 먼저 그린다. 알람 모듈이 응답하지 않으면 reconcile_alarms가 10초까지
     # 기다릴 수 있으므로 화면 표시가 그 결과를 기다리면 안 된다.
@@ -4311,6 +4398,7 @@ async def main(page: ft.Page):
         # 근무 알람을 켰거나 알람 있는 일정이 있을 때만 권한을 확인한다.
         if alarm_settings_state["enabled"] or any(event["alarm"] != NO_ALARM for event in EVENT_LIST):
             await warn_if_alarm_blocked()
+        await run_auto_backup()
 
     page.run_task(sync_alarms_on_start)
     page.run_task(sync_online_holidays)

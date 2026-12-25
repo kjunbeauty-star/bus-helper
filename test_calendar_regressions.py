@@ -174,6 +174,11 @@ class CalendarRegressionTests(unittest.TestCase):
         # 근무·휴무 수는 이번 달 날짜만 센다.
         self.assertIn("for d in range(1, days_in_month + 1)]", draw)
 
+    def test_settings_menu_accepts_text_summary(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        row = source.split("def settings_menu_row(")[1].split("def rebuild_settings_view")[0]
+        self.assertIn("if isinstance(summary, str):", row)
+
     def test_web_never_promises_an_alarm(self):
         source = Path("main.py").read_text(encoding="utf-8")
         line = source.split("def refresh_next_work():")[1].split("def rebuild_interface")[0]

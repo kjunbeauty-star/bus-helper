@@ -56,6 +56,12 @@ class WorkAlarmService(ft.Service):
         """휴대폰에 구글 캘린더 동기화를 요청한다. 끝날 때까지 기다리지는 않는다."""
         return await self._invoke_method("request_calendar_sync", timeout=30)
 
+    async def save_backup_file(self, name: str, content: str, keep: int) -> dict[str, Any]:
+        """다운로드 폴더에 백업 파일을 저장하고, 이 앱이 만든 것 중 최근 keep개만 남긴다."""
+        return await self._invoke_method(
+            "save_backup_file", {"name": name, "content": content, "keep": keep}, timeout=30,
+        )
+
     async def read_work_calendar(self) -> dict[str, Any]:
         """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
         return await self._invoke_method("read_work_calendar", timeout=30)
