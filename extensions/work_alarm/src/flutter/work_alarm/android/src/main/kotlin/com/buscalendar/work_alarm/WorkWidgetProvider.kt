@@ -15,20 +15,33 @@ import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 
-/** 설정에서 고른 위젯의 바탕색과 투명도(0~100, 100이면 바탕이 보이지 않는다). */
+/**
+ * 설정에서 고른 위젯의 바탕색과 투명도(0~100, 100이면 바탕이 보이지 않는다).
+ * 투명도는 바탕에만 쓴다. 글자와 근무 색 칸은 배경 사진에 묻히지 않게 늘 진하고 불투명하다.
+ */
 private class WidgetStyle(dark: Boolean, transparency: Int) {
     val background = if (dark) Color.parseColor("#1B2026") else Color.WHITE
     val backgroundAlpha = 255 * (100 - transparency.coerceIn(0, 100)) / 100
-    val strong = if (dark) Color.WHITE else Color.parseColor("#1F2937")
-    val soft = if (dark) Color.parseColor("#D3D9E0") else Color.parseColor("#6B7280")
-    val divider = if (dark) Color.parseColor("#40FFFFFF") else Color.parseColor("#E9ECF1")
-    val chipAlpha = if (dark) 64 else 26 // 흰 바탕은 달력 칸과 같은 10%
-    private val lighten = if (dark) 0.5f else 0f
+    val strong = if (dark) Color.WHITE else Color.parseColor("#111827")
+    val soft = if (dark) Color.parseColor("#EEF1F4") else Color.parseColor("#374151")
+    val divider = if (dark) Color.parseColor("#66FFFFFF") else Color.parseColor("#33111827")
+    private val textTint = if (dark) Color.WHITE else Color.BLACK
+    private val textTintAmount = if (dark) 0.5f else 0.15f
+    private val chipAmount = if (dark) 0.3f else 0.12f
 
-    /** 근무 색은 흰 바탕에 맞춘 것이라 검정 바탕에서는 밝게 바꾼다. */
-    fun status(color: Int): Int {
-        fun mix(value: Int) = (value + (255 - value) * lighten).toInt()
-        return Color.rgb(mix(Color.red(color)), mix(Color.green(color)), mix(Color.blue(color)))
+    /** 근무 글자색. 흰 바탕에서는 조금 어둡게, 검정 바탕에서는 밝게 한다. */
+    fun status(color: Int): Int = mix(color, textTint, textTintAmount)
+
+    /** 근무 색 칸. 바탕색에 근무 색을 조금 섞은 불투명한 색이다. */
+    fun chip(color: Int): Int = mix(background, color, chipAmount)
+
+    private fun mix(from: Int, to: Int, amount: Float): Int {
+        fun part(a: Int, b: Int) = (a + (b - a) * amount).toInt()
+        return Color.rgb(
+            part(Color.red(from), Color.red(to)),
+            part(Color.green(from), Color.green(to)),
+            part(Color.blue(from), Color.blue(to)),
+        )
     }
 }
 
@@ -173,10 +186,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
             if (day.status.isEmpty()) {
                 views.setViewVisibility(R.id.work_widget_day_chip, View.INVISIBLE)
             } else {
-                val color = style.status(parseColor(day.color))
-                views.setTextColor(R.id.work_widget_day_status, color)
-                views.setInt(R.id.work_widget_day_chip, "setColorFilter", color)
-                views.setInt(R.id.work_widget_day_chip, "setImageAlpha", style.chipAlpha)
+                val color = parseColor(day.color)
+                views.setTextColor(R.id.work_widget_day_status, style.status(color))
+                views.setInt(R.id.work_widget_day_chip, "setColorFilter", style.chip(color))
             }
             return views
         }

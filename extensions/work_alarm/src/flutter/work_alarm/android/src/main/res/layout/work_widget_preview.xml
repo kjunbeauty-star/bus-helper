@@ -39,7 +39,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="내일 12/26 (토)"
-                    android:textColor="#6B7280"
+                    android:textColor="#374151"
                     android:textSize="13dp" />
 
                 <LinearLayout
@@ -54,7 +54,7 @@
                         android:fontFamily="sans-serif-medium"
                         android:maxLines="1"
                     android:text="오전"
-                        android:textColor="#3F6EA8"
+                        android:textColor="#365E8F"
                         android:textSize="19dp" />
 
                     <TextView
@@ -63,7 +63,7 @@
                         android:layout_marginStart="6dp"
                         android:maxLines="1"
                     android:text="3번"
-                        android:textColor="#6B7280"
+                        android:textColor="#374151"
                         android:textSize="14dp" />
                 </LinearLayout>
             </LinearLayout>
@@ -81,7 +81,7 @@
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:text="06:00"
-                    android:textColor="#1F2937"
+                    android:textColor="#111827"
                     android:textSize="29dp" />
 
                 <TextView
@@ -89,7 +89,7 @@
                     android:layout_height="wrap_content"
                     android:maxLines="1"
                     android:text="알람 04:00"
-                    android:textColor="#6B7280"
+                    android:textColor="#374151"
                     android:textSize="13dp" />
             </LinearLayout>
         </LinearLayout>
@@ -100,7 +100,7 @@
             android:gravity="center"
             android:maxLines="2"
             android:text="눌러서 앱을 열면 근무가 나옵니다"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="14dp"
             android:visibility="gone" />
 
@@ -137,7 +137,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="27 일"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
 
         <FrameLayout
@@ -150,7 +150,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitXY"
                 android:src="@drawable/work_widget_chip"
-                android:tint="#1A3F6EA8" />
+                android:tint="#E8EEF4" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -161,7 +161,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="오전"
-                android:textColor="#3F6EA8"
+                android:textColor="#365E8F"
                 android:textSize="12dp" />
         </FrameLayout>
 
@@ -171,7 +171,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="05:30"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
     </LinearLayout>
     <LinearLayout 
@@ -189,7 +189,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="28 월"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
 
         <FrameLayout
@@ -202,7 +202,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitXY"
                 android:src="@drawable/work_widget_chip"
-                android:tint="#1A3F6EA8" />
+                android:tint="#E8EEF4" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -213,7 +213,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="오전"
-                android:textColor="#3F6EA8"
+                android:textColor="#365E8F"
                 android:textSize="12dp" />
         </FrameLayout>
 
@@ -223,7 +223,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="07:20"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
     </LinearLayout>
     <LinearLayout 
@@ -241,7 +241,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="29 화"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
 
         <FrameLayout
@@ -254,7 +254,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitXY"
                 android:src="@drawable/work_widget_chip"
-                android:tint="#1A3F6EA8" />
+                android:tint="#E8EEF4" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -265,7 +265,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="오전"
-                android:textColor="#3F6EA8"
+                android:textColor="#365E8F"
                 android:textSize="12dp" />
         </FrameLayout>
 
@@ -275,7 +275,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="06:55"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
     </LinearLayout>
     <LinearLayout 
@@ -293,7 +293,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="30 수"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
 
         <FrameLayout
@@ -306,7 +306,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitXY"
                 android:src="@drawable/work_widget_chip"
-                android:tint="#1AC2574F" />
+                android:tint="#F8EBEA" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -317,7 +317,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="휴무"
-                android:textColor="#C2574F"
+                android:textColor="#A54A43"
                 android:textSize="12dp" />
         </FrameLayout>
 
@@ -327,7 +327,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text=""
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
     </LinearLayout>
     <LinearLayout 
@@ -345,7 +345,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="31 목"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
 
         <FrameLayout
@@ -358,7 +358,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="fitXY"
                 android:src="@drawable/work_widget_chip"
-                android:tint="#1A7E57A8" />
+                android:tint="#EFEBF4" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -369,7 +369,7 @@
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="오후"
-                android:textColor="#7E57A8"
+                android:textColor="#694F8E"
                 android:textSize="12dp" />
         </FrameLayout>
 
@@ -379,7 +379,7 @@
             android:gravity="center"
             android:maxLines="1"
             android:text="15:40"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="12dp" />
     </LinearLayout>
             </LinearLayout>

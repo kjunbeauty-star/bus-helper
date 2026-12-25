@@ -42,7 +42,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="1"
-                    android:textColor="#6B7280"
+                    android:textColor="#374151"
                     android:textSize="13dp" />
 
                 <LinearLayout
@@ -57,7 +57,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="sans-serif-medium"
                         android:maxLines="1"
-                        android:textColor="#3F6EA8"
+                        android:textColor="#365E8F"
                         android:textSize="19dp" />
 
                     <TextView
@@ -66,7 +66,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="6dp"
                         android:maxLines="1"
-                        android:textColor="#6B7280"
+                        android:textColor="#374151"
                         android:textSize="14dp" />
                 </LinearLayout>
             </LinearLayout>
@@ -84,7 +84,7 @@
                     android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:maxLines="1"
-                    android:textColor="#1F2937"
+                    android:textColor="#111827"
                     android:textSize="29dp" />
 
                 <TextView
@@ -92,7 +92,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:maxLines="1"
-                    android:textColor="#6B7280"
+                    android:textColor="#374151"
                     android:textSize="13dp" />
             </LinearLayout>
         </LinearLayout>
@@ -104,7 +104,7 @@
             android:gravity="center"
             android:maxLines="2"
             android:text="눌러서 앱을 열면 근무가 나옵니다"
-            android:textColor="#6B7280"
+            android:textColor="#374151"
             android:textSize="14dp"
             android:visibility="gone" />
 

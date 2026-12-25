@@ -15,7 +15,7 @@
         android:gravity="center"
         android:maxLines="1"
         android:text=""
-        android:textColor="#6B7280"
+        android:textColor="#374151"
         android:textSize="12dp" />
 
     <FrameLayout
@@ -40,7 +40,7 @@
             android:includeFontPadding="false"
             android:maxLines="1"
             android:text=""
-            android:textColor="#3F6EA8"
+            android:textColor="#365E8F"
             android:textSize="12dp" />
     </FrameLayout>
 
@@ -51,6 +51,6 @@
         android:gravity="center"
         android:maxLines="1"
         android:text=""
-        android:textColor="#6B7280"
+        android:textColor="#374151"
         android:textSize="12dp" />
 </LinearLayout>

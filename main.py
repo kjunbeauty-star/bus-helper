@@ -1983,7 +1983,8 @@ async def main(page: ft.Page):
     def widget_preview():
         """고른 바탕이 밝은 배경과 어두운 배경에서 어떻게 보이는지 보여준다."""
         dark = widget_style_state["dark"]
-        soft, strong = ("#D3D9E0", "#FFFFFF") if dark else ("#6B7280", "#1F2937")
+        soft, strong, status, chip = (("#EEF1F4", "#FFFFFF", "#9FB7D4", "#26384D") if dark
+                                      else ("#374151", "#111827", "#365E8F", "#E8EEF4"))
         return ft.Stack([
             ft.Row([
                 ft.Container(expand=1, bgcolor="#C9DCEB"), ft.Container(expand=1, bgcolor="#35424F"),
@@ -1992,8 +1993,10 @@ async def main(page: ft.Page):
                 content=ft.Row([
                     ft.Column([
                         ft.Text("내일", size=12, color=soft),
-                        ft.Text("오전", size=17, weight="w500", color="#9FB7D4" if dark else "#3F6EA8"),
-                    ], spacing=0, tight=True, expand=True),
+                        ft.Container(
+                            content=ft.Text("오전", size=13, weight="w500", color=status),
+                            bgcolor=chip, border_radius=4, padding=ft.Padding.symmetric(horizontal=8, vertical=2)),
+                    ], spacing=2, tight=True, expand=True),
                     ft.Text("06:00", size=25, weight="w500", color=strong),
                 ], vertical_alignment="center"),
                 bgcolor=ft.Colors.with_opacity(
