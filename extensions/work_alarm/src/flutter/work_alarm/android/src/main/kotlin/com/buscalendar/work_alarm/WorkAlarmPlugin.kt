@@ -93,6 +93,10 @@ class WorkAlarmPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, Activity
                     UpdateInstaller(context).install(call.argument<String>("name") ?: error("name is required"))
                     result.success(mapOf("opened" to true))
                 }
+                "setWorkWidget" -> {
+                    WorkWidgetProvider.save(context, call.argument<String>("data") ?: error("data is required"))
+                    result.success(mapOf("saved" to true))
+                }
                 "readWorkCalendar" -> readWorkCalendar(result)
                 "writeWorkCalendar" -> writeWorkCalendar(call, result)
                 else -> result.notImplemented()

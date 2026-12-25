@@ -117,7 +117,7 @@ class NativeContractTests(unittest.TestCase):
                              ("request_calendar_sync", "requestCalendarSync"),
                              ("save_backup_file", "saveBackupFile"),
                              ("count_backup_files", "countBackupFiles"),
-                             ("install_update", "installUpdate"), ("get_update_dir", "getUpdateDir"),
+                             ("install_update", "installUpdate"), ("set_work_widget", "setWorkWidget"), ("get_update_dir", "getUpdateDir"),
                              ("write_work_calendar", "writeWorkCalendar")):
             self.assertIn(f'"{snake}"', python)
             self.assertIn(f'case "{snake}"', dart)

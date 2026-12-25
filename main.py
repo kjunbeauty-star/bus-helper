@@ -58,7 +58,8 @@ try:
 except ImportError:
     WorkAlarmService = FixedTextScale = None
 
-from data_utils import format_phone, normalize_contacts, normalize_input_data, normalize_schedules
+from widget_utils import build_widget_data
+from data_utils import split_line_heights, format_phone, normalize_contacts, normalize_input_data, normalize_schedules
 from lunar_utils import get_lunar_marker
 from holiday_sync import download_holidays, should_check_holidays
 from pattern_utils import (
@@ -493,12 +494,14 @@ async def main(page: ft.Page):
     # 📇 전화번호부는 이제 하단 '연락처' 탭 안에 통합되어 있음 (별도 큰 버튼 제거됨)
 
     # [하단 탭 메뉴 버튼] 기사님 디자인 피드백 반영 (텍스트 이모지 장착 및 한여름의 패딩 제거 버전)
+    NAV_BUTTON_HEIGHT = 44  # 아이콘과 글자가 들어가는 만큼만 써서 달력에 높이를 더 준다.
+
     def nav_button(icon, label, tab, on_click):
         return ft.Container(
             content=ft.Column([
                 ft.Icon(icon, size=20), ft.Text(label, size=12, weight="w500", no_wrap=True),
             ], spacing=0, tight=True, horizontal_alignment="center", alignment="center"),
-            data=tab, expand=1, height=50, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
+            data=tab, expand=1, height=NAV_BUTTON_HEIGHT, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
         )
 
     def open_calendar_tab(e=None):
@@ -521,7 +524,7 @@ async def main(page: ft.Page):
             return
         cell = width / len(nav_buttons)
         index = next((i for i, button in enumerate(nav_buttons) if button.data == current_tab), 0)
-        top, bottom, join, corner = 0, 50, 8, 8
+        top, bottom, join, corner = 0, NAV_BUTTON_HEIGHT, 8, 8
         left, right = cell * index + join, cell * (index + 1) - join
         j, c = join * 0.45, corner * 0.45
         path = cv.Path
@@ -547,7 +550,7 @@ async def main(page: ft.Page):
 
     nav_canvas = cv.Canvas(
         content=ft.Row(nav_buttons, spacing=0, vertical_alignment="start"),
-        height=54, on_resize=resize_nav_line,
+        height=NAV_BUTTON_HEIGHT + 2, on_resize=resize_nav_line,
     )
 
     # ==========================================================
@@ -562,6 +565,8 @@ async def main(page: ft.Page):
     CALENDAR_CELL_BORDER = ft.Border(
         top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR), left=ft.BorderSide(1, CALENDAR_COLUMN_LINE_COLOR))
     CALENDAR_EVENT_LINE_HEIGHT = 13  # 달력 칸의 일정 한 줄 높이
+    # 근무 11.5, 시간 14, 출발지 10은 글자의 1.5배, 메모 8은 1.6배. 이보다 낮으면 글자 아래가 잘린다.
+    CALENDAR_LINE_HEIGHTS = (17.25, 21, 15, 12.8)
 
     # 달력 최상단 요일 표시줄 (일~토)
     days_letters = ["일", "월", "화", "수", "목", "금", "토"]
@@ -881,6 +886,17 @@ async def main(page: ft.Page):
         refresh_alarm_controls()
         page.update()
 
+    async def update_work_widget():
+        """홈 화면 위젯에 앞으로의 근무를 넘긴다. 실패해도 알람에는 영향이 없어야 한다."""
+        try:
+            data = json.dumps(build_widget_data(
+                get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES, status_color=status_color,
+                settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
+            ), ensure_ascii=False)
+            await alarm_service.set_work_widget(data)
+        except Exception as exc:
+            print(f"[Widget] update failed: {exc}", flush=True)
+
     async def reconcile_alarms(reason="manual"):
         now = datetime.now(KST)
         expired_count = clear_expired_date_alarms(now)
@@ -891,6 +907,7 @@ async def main(page: ft.Page):
             return {"native_scheduling": False, "reason": "android_only"}
         # 근무가 바뀌는 모든 경로가 이 함수를 지나므로 구글 내보내기도 여기서 함께 맞춘다.
         page.run_task(sync_work_export, reason)
+        page.run_task(update_work_widget)
         print(f"[Reconcile] started reason={reason}", flush=True)
         try:
             now = datetime.now(KST)
@@ -3375,8 +3392,6 @@ async def main(page: ft.Page):
                           - calendar_layout["weekday_height"])
         # 매달 주 수로 새로 계산한다. 이전 달의 내용 높이가 최소 높이로 남지 않는다.
         cell_h = max(60, available_h / len(weeks))
-        # 날짜 영역, 본문 패딩, 세 줄 간격과 하단 여유를 제외하고 네 줄에 동일하게 배분한다.
-        plain_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
         for week in weeks:
             week_events = {
                 cell_date: without_work_duplicates(
@@ -3385,7 +3400,9 @@ async def main(page: ft.Page):
             }
             # 일정이 있는 주는 모든 칸의 맨 아래에 일정 한 줄을 비워 근무 글자 높이를 맞춘다.
             event_space = CALENDAR_EVENT_LINE_HEIGHT if any(week_events.values()) else 0
-            body_line_height = min(plain_line_height, (cell_h - 19 - event_space) / 4)
+            # 근무·시간·출발지·메모 줄. 칸이 낮은 달(6주)에도 글자가 작아지지 않게 글자 크기만큼 나눈다.
+            line_heights = split_line_heights(
+                min(cell_h - 29, cell_h - 20 - event_space), CALENDAR_LINE_HEIGHTS)
             week_row = ft.Row(alignment="spaceAround", spacing=0)
             for cell_date in week:
                 # 앞뒤 달 날짜도 근무까지 보여주되 연하게 하고, 이번 달 집계에는 넣지 않는다.
@@ -3408,11 +3425,11 @@ async def main(page: ft.Page):
                 # 첫탕 시간을 가장 크게, 근무를 그다음으로 쓴다. 글자 하단이 잘리지 않도록
                 # 줄 높이를 글자의 1.5배로 두고, 칸이 낮거나 좁으면 그만큼 줄인다.
                 cell_text_width = max(1, ((page.width or 400) - 8) / 7 - 5)
-                line_text_limit = body_line_height / 1.5
+                status_limit, time_limit, departure_limit = (height / 1.5 for height in line_heights[:3])
                 calendar_time_size = fit_text_size(
-                    start_time, cell_text_width, min(14, line_text_limit), 8, bold=True)
+                    start_time, cell_text_width, min(14, time_limit), 8, bold=True)
                 calendar_status_size = fit_text_size(
-                    status, cell_text_width - (8 if status_order else 0), min(11.5, line_text_limit), 7, bold=True)
+                    status, cell_text_width - (8 if status_order else 0), min(11.5, status_limit), 7, bold=True)
                 calendar_order_size = calendar_status_size * 0.7
                 calendar_route_number = ""
                 if show_route_number and status in ("오전", "오후"):
@@ -3453,7 +3470,7 @@ async def main(page: ft.Page):
                 time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
                 departure = departure_for(date_key, day_info)
                 departure_display = ft.Row([ft.Text(
-                    departure, size=fit_text_size(departure, cell_text_width, min(10, line_text_limit), 7), weight="normal", color="#6B7280",
+                    departure, size=fit_text_size(departure, cell_text_width, min(10, departure_limit), 7), weight="normal", color="#6B7280",
                     no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                     text_align="center", expand=True,
                 )], alignment="center", vertical_alignment="center", spacing=0) if departure and time_text else None
@@ -3464,9 +3481,9 @@ async def main(page: ft.Page):
                 memo_text = DATE_MEMOS.get(date_key, "")
                 memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
                 # 날짜마다 크기가 달라 보이지 않도록 길이와 상관없이 한글 여섯 자쯤 들어가는 한 크기로 쓴다.
-                memo_size = min(8, max(6.5, memo_width / 6.4), body_line_height / 1.6)
+                memo_size = min(8, max(6.5, memo_width / 6.4), line_heights[3] / 1.6)
                 memo_control = ft.Text(memo_text, size=memo_size, color="#6B7280", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
-                memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=body_line_height)
+                memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=line_heights[3])
                 is_today = cell_date == today.date()
                 date_labels = []
                 if holiday_name:
@@ -3495,10 +3512,11 @@ async def main(page: ft.Page):
                 day_header = ft.Container(content=day_number_row, left=1, right=1, top=1)
                 day_body = ft.Container(
                     content=ft.Column([
-                        ft.Container(content=line, expand=1, alignment=ft.Alignment.CENTER)
-                        for line in ([status_display, time_display, departure_display, memo_display]
-                                     if departure_display is not None
-                                     else [status_display, time_display, memo_display, None])
+                        ft.Container(content=line, expand=max(1, round(height * 100)), alignment=ft.Alignment.CENTER)
+                        for height, line in zip(line_heights, (
+                            [status_display, time_display, departure_display, memo_display]
+                            if departure_display is not None
+                            else [status_display, time_display, memo_display, None]))
                     ], horizontal_alignment="stretch", spacing=0),
                     left=1, right=1, top=19, bottom=event_space,
                 )
@@ -3509,7 +3527,10 @@ async def main(page: ft.Page):
                 free_lines = 0
                 while free_lines < 4 and not filled_lines[3 - free_lines]:
                     free_lines += 1
-                shown_events, hidden_events = calendar_lines(week_events[cell_date], min(3, 1 + free_lines))
+                # 줄 안의 여백(2)까지 일정에 쓴다.
+                free_height = sum(line_heights[4 - free_lines:]) + 2 if free_lines else 0
+                shown_events, hidden_events = calendar_lines(
+                    week_events[cell_date], min(3, 1 + int(free_height // CALENDAR_EVENT_LINE_HEIGHT)))
                 event_lines = []
                 for index, event in enumerate(shown_events):
                     title = event["title"]
@@ -4183,7 +4204,7 @@ async def main(page: ft.Page):
     # Android APK에서는 Stack의 bottom=0 절대배치가 시스템 내비게이션 영역과 겹치거나
     # 화면 바깥으로 밀리는 기종이 있어, 하단 메뉴를 일반 Column의 고정 높이 영역으로 분리한다.
     # 이렇게 하면 본문이 길어져도 하단 메뉴는 항상 화면에 남는다.
-    BOTTOM_BAR_HEIGHT = 58
+    BOTTOM_BAR_HEIGHT = NAV_BUTTON_HEIGHT + 4
 
     # 달력과 하단 메뉴는 높이가 정해져 있어, 휴대폰의 글자 크기를 키우면 글자 아래가 잘린다.
     # 이 둘만 앱이 정한 크기로 그리고 나머지 화면은 휴대폰 설정을 따른다.
@@ -4208,7 +4229,7 @@ async def main(page: ft.Page):
     bottom_bar = ft.Container(
         content=fixed_text_scale(nav_canvas),
         height=BOTTOM_BAR_HEIGHT,
-        padding=ft.Padding.only(bottom=4),
+        padding=ft.Padding.only(bottom=2),
     )
 
     # ==========================================================

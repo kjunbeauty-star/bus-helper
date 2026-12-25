@@ -14,6 +14,8 @@ class BootReceiver : BroadcastReceiver() {
         }
         Log.i(TAG, "restore requested action=${intent.action}")
 
+        WorkWidgetProvider.refresh(context.applicationContext)
+
         val pendingResult = goAsync()
         Thread {
             try {

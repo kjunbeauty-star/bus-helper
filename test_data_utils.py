@@ -1,9 +1,20 @@
 import unittest
 
-from data_utils import DEFAULT_INPUT_DATA, format_phone, normalize_contacts, normalize_input_data, normalize_schedules
+from data_utils import DEFAULT_INPUT_DATA, format_phone, normalize_contacts, normalize_input_data, normalize_schedules, split_line_heights
 
 
 class DataUtilsTests(unittest.TestCase):
+    def test_calendar_lines_are_even_when_roomy_and_proportional_when_tight(self):
+        needed = (17.25, 21, 15, 12.8)
+        self.assertEqual(split_line_heights(88, needed), [22, 22, 22, 22])
+        middle = split_line_heights(70, needed)  # 6주인 달: 근무와 시간 글자가 작아지지 않는다.
+        self.assertAlmostEqual(sum(middle), 70)
+        self.assertTrue(all(height >= need for height, need in zip(middle, needed)))
+        tight = split_line_heights(33, needed)
+        self.assertAlmostEqual(sum(tight), 33)
+        self.assertAlmostEqual(tight[0] / needed[0], tight[3] / needed[3])
+        self.assertEqual(split_line_heights(-5, needed), [0, 0, 0, 0])
+
     def test_partial_input_data_is_merged_with_defaults(self):
         result = normalize_input_data({"route": "101"})
         self.assertEqual(result["route"], "101")

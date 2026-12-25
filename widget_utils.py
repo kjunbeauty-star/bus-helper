@@ -1,0 +1,42 @@
+"""홈 화면 위젯에 넘길 앞으로의 근무 자료. 위젯은 앱이 꺼져 있어도 이 자료만으로 그린다."""
+from datetime import date, datetime, timedelta
+
+from alarm_logic import build_desired_alarms
+
+WIDGET_DAYS = 60
+
+
+def _start_millis(work_date: date, start_time: str, timezone) -> int:
+    try:
+        hour, minute = (int(part) for part in start_time.split(":"))
+        return int(datetime(work_date.year, work_date.month, work_date.day, hour, minute,
+                            tzinfo=timezone).timestamp() * 1000)
+    except ValueError:
+        return 0
+
+
+def build_widget_data(*, get_day_info, work_statuses, status_color, settings, timezone, now, days=WIDGET_DAYS):
+    result = []
+    for offset in range(days):
+        work_date = now.date() + timedelta(days=offset)
+        info = get_day_info(work_date.isoformat())
+        status = str(info.get("status", "") or "")
+        start = str(info.get("start_time", "") or "") if status in work_statuses else ""
+        alarms = build_desired_alarms(
+            start_date=work_date, days=1, get_day_info=get_day_info,
+            settings=settings, timezone=timezone, now=now,
+        ) if status in work_statuses else []
+        order = str(info.get("order_no", "") or "") if status in ("오전", "오후", "전일", "근무") else ""
+        result.append({
+            "date": work_date.isoformat(),
+            "weekday": "월화수목금토일"[work_date.weekday()],
+            "status": status,
+            "work": status in work_statuses,
+            "color": status_color(status) if status else "",
+            "order": order,
+            "start": start,
+            "start_at": _start_millis(work_date, start, timezone) if start else 0,
+            "alarm": f"{datetime.fromtimestamp(alarms[0].trigger_at / 1000, timezone):%H:%M}" if alarms else "",
+            "alarm_at": alarms[0].trigger_at if alarms else 0,
+        })
+    return {"alarms_enabled": bool(settings.enabled), "days": result}

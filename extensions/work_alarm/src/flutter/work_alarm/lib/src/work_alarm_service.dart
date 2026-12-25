@@ -140,6 +140,13 @@ class WorkAlarmServiceControl extends FletService {
           });
         }
         return {"opened": false};
+      case "set_work_widget":
+        if (_supportsNativeAndroid) {
+          return await _invokeNativeMap("setWorkWidget", {
+            "data": args is Map ? args["data"] : null,
+          });
+        }
+        return {"saved": false};
       case "read_work_calendar":
         if (_supportsNativeAndroid) {
           return await _invokeNativeMap("readWorkCalendar");

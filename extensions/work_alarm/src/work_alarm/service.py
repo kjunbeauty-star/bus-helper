@@ -74,6 +74,10 @@ class WorkAlarmService(ft.Service):
         """받아 둔 APK의 안드로이드 설치 화면을 연다."""
         return await self._invoke_method("install_update", {"name": name}, timeout=30)
 
+    async def set_work_widget(self, data: str) -> dict[str, Any]:
+        """홈 화면 위젯이 보여줄 앞으로의 근무(JSON)를 넘긴다."""
+        return await self._invoke_method("set_work_widget", {"data": data})
+
     async def read_work_calendar(self) -> dict[str, Any]:
         """구글 '버스근무' 캘린더와 그 안에 앱이 넣은 일정을 읽는다."""
         return await self._invoke_method("read_work_calendar", timeout=30)

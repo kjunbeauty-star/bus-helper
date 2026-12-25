@@ -100,3 +100,19 @@ def format_phone(raw_value):
     if len(digits) <= 7:
         return f"{digits[:3]}-{digits[3:]}"
     return digits
+
+
+def split_line_heights(total, needed):
+    """달력 칸 높이를 줄마다 나눈다. 자리가 넉넉하면 고르게, 모자라면 필요한 높이에 비례해 나눈다."""
+    total = max(0, total)
+    if total <= sum(needed):
+        return [total * height / sum(needed) for height in needed]
+    # 고른 높이로는 모자란 줄부터 필요한 만큼 주고, 나머지 줄이 남은 높이를 고르게 나눈다.
+    fixed = set()
+    while True:
+        rest = total - sum(needed[index] for index in fixed)
+        share = rest / (len(needed) - len(fixed))
+        short = {index for index, height in enumerate(needed) if index not in fixed and height > share}
+        if not short:
+            return [height if index in fixed else share for index, height in enumerate(needed)]
+        fixed |= short
