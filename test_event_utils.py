@@ -6,7 +6,7 @@ from alarm_models import AlarmEntry, AlarmSettings
 from event_utils import (
     calendar_lines,
     delete_occurrence, describe_event, edit_event, events_on, make_event, normalize_events,
-    occurs_on, parse_date_input, parse_time_input,
+    occurs_on, parse_date_input, parse_time_input, without_work_duplicates,
 )
 
 KST = timezone(timedelta(hours=9))
@@ -58,6 +58,14 @@ class RepeatTests(unittest.TestCase):
         events = [make_event(title=t, start="20261222", time=time)
                   for t, time in (("b", "1400"), ("a", "0900"), ("종일", ""))]
         self.assertEqual([e["title"] for e in events_on(events, date(2026, 12, 22))], ["종일", "a", "b"])
+
+    def test_google_event_named_like_the_shift_is_hidden_in_the_cell(self):
+        google = {"title": "휴무", "google": True}
+        other = {"title": "휴무 여행", "google": True}
+        own = {"title": "휴무"}
+        self.assertEqual(without_work_duplicates([google, other, own], "휴무"), [other, own])
+        self.assertEqual(without_work_duplicates([google], "오전"), [google])
+        self.assertEqual(without_work_duplicates([google], ""), [google])
 
     def test_calendar_lines_puts_daily_events_last(self):
         events = [{"title": "약", "repeat": "daily"}, {"title": "치과", "repeat": "none"},

@@ -40,6 +40,7 @@ from route_schedule import (
 from event_utils import (
     ALARM_LABELS, NO_ALARM, REPEAT_LABELS, delete_occurrence, describe_event, edit_event,
     calendar_lines, events_on, make_event, normalize_events,
+    without_work_duplicates,
 )
 from device_calendar import (
     describe_device_event, index_events, is_selected, month_window, normalize_calendars,
@@ -3381,7 +3382,9 @@ async def main(page: ft.Page):
         plain_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
         for week in weeks:
             week_events = {
-                cell_date: entries_on(cell_date) for cell_date in week
+                cell_date: without_work_duplicates(
+                    entries_on(cell_date), get_effective_day_info(cell_date.isoformat()).get("status", ""),
+                ) for cell_date in week
             }
             # 일정이 있는 주는 모든 칸의 맨 아래에 일정 한 줄을 비워 근무 글자 높이를 맞춘다.
             event_space = CALENDAR_EVENT_LINE_HEIGHT if any(week_events.values()) else 0
@@ -3463,9 +3466,8 @@ async def main(page: ft.Page):
                 has_date_alarm = day_info.get("alarm_mode", "") in ("relative", "direct")
                 memo_text = DATE_MEMOS.get(date_key, "")
                 memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
-                # 짧은 메모도 공통 행 높이 안에 받침 여유를 두고 표시한다.
-                memo_base_size = min(10, body_line_height / 1.6)
-                memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
+                # 날짜마다 크기가 달라 보이지 않도록 길이와 상관없이 한글 여섯 자쯤 들어가는 한 크기로 쓴다.
+                memo_size = min(8, max(6.5, memo_width / 6.4), body_line_height / 1.6)
                 memo_control = ft.Text(memo_text, size=memo_size, color="#6B7280", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
                 memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=body_line_height)
                 is_today = cell_date == today.date()

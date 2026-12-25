@@ -139,6 +139,11 @@ def calendar_lines(day_events, limit):
     return ordered[:limit], max(0, len(ordered) - limit)
 
 
+def without_work_duplicates(day_events, status):
+    """달력 칸에서만, 그날 근무와 이름이 똑같은 구글 일정(예: 휴무)을 뺀다."""
+    return [event for event in day_events if not (event.get("google") and status and event["title"] == status)]
+
+
 def describe_event(event):
     """목록에 보여줄 반복·알람 설명."""
     parts = []
