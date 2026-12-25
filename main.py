@@ -556,7 +556,11 @@ async def main(page: ft.Page):
     # 기존보다 모바일 앱 느낌이 나도록 수정
     # ==========================================================
     CALENDAR_GRID_LINE_COLOR = "#E9ECF1"
-    CALENDAR_CELL_BORDER = ft.Border(top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR))
+    # 세로선은 요일과 날짜가 어긋나 보이지 않을 만큼만 아주 연하게 긋는다. 첫 칸 왼쪽에는 긋지 않는다.
+    CALENDAR_COLUMN_LINE_COLOR = "#F3F5F8"
+    CALENDAR_FIRST_CELL_BORDER = ft.Border(top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR))
+    CALENDAR_CELL_BORDER = ft.Border(
+        top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR), left=ft.BorderSide(1, CALENDAR_COLUMN_LINE_COLOR))
     CALENDAR_EVENT_LINE_HEIGHT = 13  # 달력 칸의 일정 한 줄 높이
 
     # 달력 최상단 요일 표시줄 (일~토)
@@ -3538,7 +3542,7 @@ async def main(page: ft.Page):
                     day_header,
                     day_body,
                     *([event_strip] if event_lines else []),
-                ]), bgcolor="#F4F7FB" if is_today else "#FFFFFF", padding=0, border=CALENDAR_CELL_BORDER, border_radius=0, height=cell_h, expand=1, opacity=1 if cell_date.month == current['month'] else 0.38, on_click=lambda e, dk=date_key: open_input_popup(dk))
+                ], opacity=1 if cell_date.month == current['month'] else 0.38), bgcolor="#F4F7FB" if is_today else "#FFFFFF", padding=0, border=CALENDAR_FIRST_CELL_BORDER if cell_date == week[0] else CALENDAR_CELL_BORDER, border_radius=0, height=cell_h, expand=1, on_click=lambda e, dk=date_key: open_input_popup(dk))
                 week_row.controls.append(day_box)
             calendar_grid.controls.append(week_row)
         if current_tab == "근무현황": refresh_input_tab_view()
