@@ -470,7 +470,7 @@ async def main(page: ft.Page):
             content=ft.Column([
                 ft.Icon(icon, size=20), ft.Text(label, size=12, weight="bold", no_wrap=True),
             ], spacing=0, tight=True, horizontal_alignment="center", alignment="center"),
-            data=tab, expand=1, height=52, border_radius=12, alignment=ft.Alignment.CENTER, on_click=on_click,
+            data=tab, expand=1, height=50, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
         )
 
     def open_calendar_tab(e=None):
@@ -484,8 +484,7 @@ async def main(page: ft.Page):
         nav_button(ft.Icons.SETTINGS, "설정", "설정", lambda e: navigate_to("/settings")),
     ]
 
-    # 위 화면의 아래쪽 선이 누른 메뉴를 둥글게 감싸며 한 줄로 이어진다.
-    NAV_LINE_COLOR = "#2563EB"
+    # 색칠된 메뉴가 위쪽 경계선과 만나는 두 모서리를 둥글게 벌려 위 화면과 이어져 보이게 한다.
     nav_line = {"width": 0}
 
     def draw_nav_line():
@@ -494,23 +493,24 @@ async def main(page: ft.Page):
             return
         cell = width / len(nav_buttons)
         index = next((i for i, button in enumerate(nav_buttons) if button.data == current_tab), 0)
-        left, right = cell * index + 9, cell * (index + 1) - 9
-        top, bottom, join, corner = 1, 52, 8, 14
+        top, bottom, join, corner = 0, 50, 8, 8
+        left, right = cell * index + join, cell * (index + 1) - join
+        j, c = join * 0.45, corner * 0.45
         path = cv.Path
-        nav_canvas.shapes = [cv.Path(
-            [
-                path.MoveTo(0, top), path.LineTo(left - join, top),
-                path.QuadraticTo(left, top, left, top + join),
+        nav_canvas.shapes = [
+            cv.Line(0, 0.5, width, 0.5, paint=ft.Paint(color=ft.Colors.OUTLINE_VARIANT, stroke_width=1)),
+            cv.Path([
+                path.MoveTo(left - join, top),
+                path.CubicTo(left - j, top, left, top + j, left, top + join),
                 path.LineTo(left, bottom - corner),
-                path.QuadraticTo(left, bottom, left + corner, bottom),
+                path.CubicTo(left, bottom - c, left + c, bottom, left + corner, bottom),
                 path.LineTo(right - corner, bottom),
-                path.QuadraticTo(right, bottom, right, bottom - corner),
+                path.CubicTo(right - c, bottom, right, bottom - c, right, bottom - corner),
                 path.LineTo(right, top + join),
-                path.QuadraticTo(right, top, right + join, top),
-                path.LineTo(width, top),
-            ],
-            paint=ft.Paint(color=NAV_LINE_COLOR, stroke_width=1, style=ft.PaintingStyle.STROKE),
-        )]
+                path.CubicTo(right, top + j, right + j, top, right + join, top),
+                path.Close(),
+            ], paint=ft.Paint(color="#2563EB", style=ft.PaintingStyle.FILL)),
+        ]
 
     def resize_nav_line(e):
         nav_line["width"] = e.width
@@ -2386,7 +2386,7 @@ async def main(page: ft.Page):
         for button in nav_buttons:
             selected = button.data == tab_name
             for part in button.content.controls:
-                part.color = NAV_LINE_COLOR if selected else "#475569"
+                part.color = "white" if selected else "#475569"
         draw_nav_line()
 
         topbar_back_row.visible = tab_name != "달력"
