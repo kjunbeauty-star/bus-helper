@@ -6,6 +6,15 @@ from alarm_logic import build_desired_alarms
 WIDGET_DAYS = 60
 
 
+def normalize_widget_style(value):
+    """바탕색과 투명도(0~100, 10 단위). 잘못된 값이면 불투명한 흰 바탕으로 둔다."""
+    value = value if isinstance(value, dict) else {}
+    transparency = value.get("transparency")
+    if type(transparency) not in (int, float) or not 0 <= transparency <= 100:
+        transparency = 0
+    return {"dark": value.get("dark") is True, "transparency": round(transparency / 10) * 10}
+
+
 def _start_millis(work_date: date, start_time: str, timezone) -> int:
     try:
         hour, minute = (int(part) for part in start_time.split(":"))
@@ -15,7 +24,8 @@ def _start_millis(work_date: date, start_time: str, timezone) -> int:
         return 0
 
 
-def build_widget_data(*, get_day_info, work_statuses, status_color, settings, timezone, now, days=WIDGET_DAYS):
+def build_widget_data(*, get_day_info, work_statuses, status_color, settings, timezone, now, style=None,
+                      days=WIDGET_DAYS):
     result = []
     for offset in range(days):
         work_date = now.date() + timedelta(days=offset)
@@ -39,4 +49,6 @@ def build_widget_data(*, get_day_info, work_statuses, status_color, settings, ti
             "alarm": f"{datetime.fromtimestamp(alarms[0].trigger_at / 1000, timezone):%H:%M}" if alarms else "",
             "alarm_at": alarms[0].trigger_at if alarms else 0,
         })
-    return {"alarms_enabled": bool(settings.enabled), "days": result}
+    return {
+        "alarms_enabled": bool(settings.enabled), "style": normalize_widget_style(style), "days": result,
+    }

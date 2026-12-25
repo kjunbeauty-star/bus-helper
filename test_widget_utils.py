@@ -4,7 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from alarm_models import AlarmSettings
-from widget_utils import WIDGET_DAYS, build_widget_data
+from widget_utils import WIDGET_DAYS, build_widget_data, normalize_widget_style
 
 KST = timezone(timedelta(hours=9))
 RES = Path(__file__).parent / "extensions/work_alarm/src/flutter/work_alarm/android/src/main/res"
@@ -40,6 +40,15 @@ class WidgetDataTests(unittest.TestCase):
         data = self.build({"2026-12-26": {"status": "오후", "start_time": "잘못"}})
         self.assertEqual((data["days"][1]["start_at"], data["days"][1]["alarm"]), (0, ""))
         self.assertFalse(data["alarms_enabled"])
+
+    def test_style_is_sent_and_bad_values_become_opaque_white(self):
+        default = {"dark": False, "transparency": 0}
+        self.assertEqual(self.build({})["style"], default)
+        self.assertEqual(normalize_widget_style({"dark": True, "transparency": 70.0}),
+                         {"dark": True, "transparency": 70})
+        for bad in (None, [], {"dark": 1, "transparency": "50"}, {"transparency": 130},
+                    {"transparency": float("nan")}, {"transparency": True}):
+            self.assertEqual(normalize_widget_style(bad), default)
 
     def test_layouts_use_only_views_home_screens_accept(self):
         # RemoteViews가 모르는 View가 있으면 위젯 대신 오류 문구가 나온다.

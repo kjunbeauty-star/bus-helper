@@ -58,7 +58,7 @@ try:
 except ImportError:
     WorkAlarmService = FixedTextScale = None
 
-from widget_utils import build_widget_data
+from widget_utils import build_widget_data, normalize_widget_style
 from data_utils import split_line_heights, format_phone, normalize_contacts, normalize_input_data, normalize_schedules
 from lunar_utils import get_lunar_marker
 from holiday_sync import download_holidays, should_check_holidays
@@ -119,6 +119,7 @@ STORAGE_DEVICE_CALENDAR_KEY = "bus_helper_device_calendar"
 STORAGE_WORK_EXPORT_KEY = "bus_helper_work_export"
 STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 STORAGE_AUTO_BACKUP_KEY = "bus_helper_auto_backup"
+STORAGE_WIDGET_STYLE_KEY = "bus_helper_widget_style"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
 )
@@ -316,6 +317,8 @@ async def main(page: ft.Page):
     auto_backup_state = normalize_auto_backup(
         safe_json_load(await page.shared_preferences.get(STORAGE_AUTO_BACKUP_KEY), dict, {})
     )
+    widget_style_state = normalize_widget_style(
+        safe_json_load(await page.shared_preferences.get(STORAGE_WIDGET_STYLE_KEY), dict, {}))
     auto_backup_runtime = {"busy": False, "supported": is_native_android}
     alarm_settings_state = AlarmSettings.from_dict(
         safe_json_load(saved_alarm_settings, dict, {})
@@ -892,6 +895,7 @@ async def main(page: ft.Page):
             data = json.dumps(build_widget_data(
                 get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES, status_color=status_color,
                 settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
+                style=widget_style_state,
             ), ensure_ascii=False)
             await alarm_service.set_work_widget(data)
         except Exception as exc:
@@ -1976,6 +1980,68 @@ async def main(page: ft.Page):
             ))
         return controls
 
+    def widget_preview():
+        """고른 바탕이 밝은 배경과 어두운 배경에서 어떻게 보이는지 보여준다."""
+        dark = widget_style_state["dark"]
+        soft, strong = ("#D3D9E0", "#FFFFFF") if dark else ("#6B7280", "#1F2937")
+        return ft.Stack([
+            ft.Row([
+                ft.Container(expand=1, bgcolor="#C9DCEB"), ft.Container(expand=1, bgcolor="#35424F"),
+            ], spacing=0, expand=True),
+            ft.Row([ft.Container(
+                content=ft.Row([
+                    ft.Column([
+                        ft.Text("내일", size=12, color=soft),
+                        ft.Text("오전", size=17, weight="w500", color="#9FB7D4" if dark else "#3F6EA8"),
+                    ], spacing=0, tight=True, expand=True),
+                    ft.Text("06:00", size=25, weight="w500", color=strong),
+                ], vertical_alignment="center"),
+                bgcolor=ft.Colors.with_opacity(
+                    1 - widget_style_state["transparency"] / 100, "#1B2026" if dark else "#FFFFFF"),
+                border_radius=16, expand=1, margin=10, padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+            ) for _ in range(2)], spacing=0, expand=True),
+        ], height=84)
+
+    async def save_widget_style():
+        await page.shared_preferences.set(STORAGE_WIDGET_STYLE_KEY, json.dumps(widget_style_state))
+        rebuild_settings_view()
+        if alarm_service is not None:
+            await update_work_widget()
+
+    def build_widget_menu():
+        preview = ft.Container(content=widget_preview(), border_radius=8, clip_behavior=ft.ClipBehavior.HARD_EDGE)
+        value_text = ft.Text(f"{widget_style_state['transparency']}%", size=14, weight="w500", color="#1F2937")
+
+        def change_transparency(e):
+            widget_style_state["transparency"] = round(float(e.control.value) / 10) * 10
+            value_text.value = f"{widget_style_state['transparency']}%"
+            preview.content = widget_preview()
+            page.update()
+
+        async def finish_transparency(e):
+            change_transparency(e)
+            await save_widget_style()
+
+        def color_button(label, dark):
+            async def choose(e):
+                widget_style_state["dark"] = dark
+                await save_widget_style()
+            return backup_button(label, "#3F6EA8" if widget_style_state["dark"] is dark else SOFT_BUTTON, choose)
+
+        return [
+            ft.Text("홈 화면 위젯", size=16, weight="w600", color="#1F2937"),
+            preview,
+            ft.Row([ft.Text("투명도", size=14, color="#1F2937", expand=True), value_text]),
+            ft.Slider(
+                min=0, max=100, divisions=10, value=widget_style_state["transparency"], active_color="#3F6EA8",
+                on_change=change_transparency, on_change_end=finish_transparency,
+            ),
+            ft.Text("바탕색", size=14, color="#1F2937"),
+            ft.Row([color_button("흰색", False), color_button("검정", True)], spacing=8),
+            ft.Text("많이 투명하게 할 때는 밝은 배경 사진이면 흰색, 어두운 배경 사진이면 검정이 잘 보입니다. "
+                    "검정을 고르면 글자가 흰색이 됩니다.", size=11, color="#6B7280"),
+        ]
+
     def device_calendar_summary():
         if not device_calendar_settings["enabled"]:
             return "사용 안 함"
@@ -2390,6 +2456,10 @@ async def main(page: ft.Page):
                 ft.Icons.UPLOAD_OUTLINED, "근무 내보내기", open_work_export_menu,
                 ft.Text(work_export_summary(), size=12, color="#6B7280"),
             ),
+            *([settings_menu_row(
+                ft.Icons.WIDGETS_OUTLINED, "홈 화면 위젯", lambda e: open_settings_menu_popup(build_widget_menu),
+                f"투명도 {widget_style_state['transparency']}%",
+            )] if is_native_android else []),
             settings_menu_row(ft.Icons.BEACH_ACCESS_OUTLINED, "연차계산", open_annual_leave_menu),
             settings_menu_row(ft.Icons.SAVE_OUTLINED, "백업 복원", lambda e: open_settings_menu_popup(build_backup_menu),
                               auto_backup_summary()),

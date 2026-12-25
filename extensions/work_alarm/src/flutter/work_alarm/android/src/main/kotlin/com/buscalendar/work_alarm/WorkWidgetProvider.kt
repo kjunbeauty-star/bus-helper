@@ -15,6 +15,23 @@ import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
 
+/** 설정에서 고른 위젯의 바탕색과 투명도(0~100, 100이면 바탕이 보이지 않는다). */
+private class WidgetStyle(dark: Boolean, transparency: Int) {
+    val background = if (dark) Color.parseColor("#1B2026") else Color.WHITE
+    val backgroundAlpha = 255 * (100 - transparency.coerceIn(0, 100)) / 100
+    val strong = if (dark) Color.WHITE else Color.parseColor("#1F2937")
+    val soft = if (dark) Color.parseColor("#D3D9E0") else Color.parseColor("#6B7280")
+    val divider = if (dark) Color.parseColor("#40FFFFFF") else Color.parseColor("#E9ECF1")
+    val chipAlpha = if (dark) 64 else 26 // 흰 바탕은 달력 칸과 같은 10%
+    private val lighten = if (dark) 0.5f else 0f
+
+    /** 근무 색은 흰 바탕에 맞춘 것이라 검정 바탕에서는 밝게 바꾼다. */
+    fun status(color: Int): Int {
+        fun mix(value: Int) = (value + (255 - value) * lighten).toInt()
+        return Color.rgb(mix(Color.red(color)), mix(Color.green(color)), mix(Color.blue(color)))
+    }
+}
+
 /** 홈 화면 위젯. 앱이 넘겨 둔 근무 자료만 읽으므로 앱이 꺼져 있어도 그린다. */
 class WorkWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -40,6 +57,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
         private const val KEY_DATA = "data_json"
         private const val TAG = "WorkWidget"
         private const val DEFAULT_COLOR = "#3E4957"
+        private val SOFT_TEXTS = listOf(
+            R.id.work_widget_date, R.id.work_widget_order, R.id.work_widget_alarm, R.id.work_widget_message,
+        )
 
         fun save(context: Context, data: String) {
             JSONObject(data) // 잘못된 자료면 여기서 멈추고 이전 자료를 그대로 둔다.
@@ -54,9 +74,13 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 val manager = AppWidgetManager.getInstance(context) ?: return
                 val ids = manager.getAppWidgetIds(ComponentName(context, WorkWidgetProvider::class.java))
                 if (ids.isEmpty()) return
-                val model = readModel(context)
+                val json = readData(context)
+                val model = readModel(json)
+                val style = json.optJSONObject("style").let {
+                    WidgetStyle(it?.optBoolean("dark") ?: false, it?.optInt("transparency") ?: 0)
+                }
                 for (id in ids) {
-                    manager.updateAppWidget(id, render(context, model, manager.getAppWidgetOptions(id)))
+                    manager.updateAppWidget(id, render(context, model, style, manager.getAppWidgetOptions(id)))
                 }
                 scheduleRefresh(context, model.nextChangeAt)
             } catch (error: Exception) {
@@ -64,10 +88,13 @@ class WorkWidgetProvider : AppWidgetProvider() {
             }
         }
 
-        private fun readModel(context: Context): WorkWidgetModel {
+        private fun readData(context: Context): JSONObject {
             val raw = context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
                 .getString(KEY_DATA, null)
-            val json = if (raw == null) JSONObject() else JSONObject(raw)
+            return if (raw == null) JSONObject() else JSONObject(raw)
+        }
+
+        private fun readModel(json: JSONObject): WorkWidgetModel {
             val array = json.optJSONArray("days")
             val days = (0 until (array?.length() ?: 0)).map { index ->
                 val item = array!!.getJSONObject(index)
@@ -87,9 +114,16 @@ class WorkWidgetProvider : AppWidgetProvider() {
             return WorkWidgetModel(days, json.optBoolean("alarms_enabled"), System.currentTimeMillis())
         }
 
-        private fun render(context: Context, model: WorkWidgetModel, options: Bundle): RemoteViews {
+        private fun render(
+            context: Context, model: WorkWidgetModel, style: WidgetStyle, options: Bundle,
+        ): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.work_widget)
             val next = model.next
+            views.setInt(R.id.work_widget_background, "setColorFilter", style.background)
+            views.setInt(R.id.work_widget_background, "setImageAlpha", style.backgroundAlpha)
+            views.setInt(R.id.work_widget_divider, "setBackgroundColor", style.divider)
+            views.setTextColor(R.id.work_widget_time, style.strong)
+            for (id in SOFT_TEXTS) views.setTextColor(id, style.soft)
             views.setViewVisibility(R.id.work_widget_next, if (next == null) View.GONE else View.VISIBLE)
             views.setViewVisibility(R.id.work_widget_message, if (next == null) View.VISIBLE else View.GONE)
             if (next == null) {
@@ -100,7 +134,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
             } else {
                 views.setTextViewText(R.id.work_widget_date, model.nextDayText)
                 views.setTextViewText(R.id.work_widget_status, next.status)
-                views.setTextColor(R.id.work_widget_status, parseColor(next.color))
+                views.setTextColor(R.id.work_widget_status, style.status(parseColor(next.color)))
                 views.setTextViewText(R.id.work_widget_order, if (next.order.isEmpty()) "" else "${next.order}번")
                 showText(views, R.id.work_widget_time, next.start)
                 showText(views, R.id.work_widget_alarm, model.alarmText)
@@ -114,7 +148,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
             views.setViewVisibility(
                 R.id.work_widget_following, if (following.isEmpty()) View.GONE else View.VISIBLE)
             views.removeAllViews(R.id.work_widget_days)
-            following.forEach { views.addView(R.id.work_widget_days, renderDay(context, it)) }
+            following.forEach { views.addView(R.id.work_widget_days, renderDay(context, it, style)) }
 
             context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
                 views.setOnClickPendingIntent(
@@ -128,19 +162,21 @@ class WorkWidgetProvider : AppWidgetProvider() {
             return views
         }
 
-        private fun renderDay(context: Context, day: WidgetDay): RemoteViews {
+        private fun renderDay(context: Context, day: WidgetDay, style: WidgetStyle): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.work_widget_day)
             views.setTextViewText(
                 R.id.work_widget_day_date, "${day.date.substring(8, 10).toInt()} ${day.weekday}")
             views.setTextViewText(R.id.work_widget_day_status, day.status)
             views.setTextViewText(R.id.work_widget_day_time, day.start)
+            views.setTextColor(R.id.work_widget_day_date, style.soft)
+            views.setTextColor(R.id.work_widget_day_time, style.soft)
             if (day.status.isEmpty()) {
                 views.setViewVisibility(R.id.work_widget_day_chip, View.INVISIBLE)
             } else {
-                val color = parseColor(day.color)
+                val color = style.status(parseColor(day.color))
                 views.setTextColor(R.id.work_widget_day_status, color)
                 views.setInt(R.id.work_widget_day_chip, "setColorFilter", color)
-                views.setInt(R.id.work_widget_day_chip, "setImageAlpha", 26) // 달력 칸과 같은 10%
+                views.setInt(R.id.work_widget_day_chip, "setImageAlpha", style.chipAlpha)
             }
             return views
         }
