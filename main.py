@@ -191,26 +191,44 @@ def get_holiday_name(date_key):
 
 # 범용 버전: 회사 노선표가 없어 노선과 첫탕을 사용자가 직접 넣는다.
 IS_GENERAL = not DEPOT_ROUTES
-ROUTE_MENU_TITLE = "🚌 내 시간표" if IS_GENERAL else "🚌 노선지정"
+ROUTE_MENU_TITLE = "내 시간표" if IS_GENERAL else "노선지정"
 MAX_FREE_ORDER = 30
 DAY_LABELS = {"weekday": "평일", "saturday": "토요일", "sunday": "일요일·공휴일"}
 
 # 🎨 근무상태별 색상 및 근무/휴무 분류 (근무변경 메뉴에서 고를 수 있는 항목들 포함)
 STATUS_COLORS = {
-    "오전": "#1A73E8", "오후": "#7E22CE", "전일": "#137333", "근무": "#137333",
-    "휴무": "#D93025", "월차": "#B45309", "연차": "#B45309", "휴가": "#B45309", "병가": "#B45309",
-    "교육": "#0D9488", "조퇴": "#0D9488", "대체근무": "#0D9488",
+    "오전": "#3F6EA8", "오후": "#7B5EA7", "전일": "#4F7F5C", "근무": "#4F7F5C",
+    "휴무": "#C2574F", "월차": "#A17436", "연차": "#A17436", "휴가": "#A17436", "병가": "#A17436",
+    "교육": "#3B857D", "조퇴": "#3B857D", "대체근무": "#3B857D",
 }
 OFF_STATUSES = {"휴무", "월차", "연차", "휴가", "병가"}
 WORK_STATUSES = {"오전", "오후", "전일", "근무", "교육", "조퇴", "대체근무"}
 
+SOFT_BUTTON = "#EEF1F5"  # 취소·닫기 같은 보조 버튼 바탕
+
+def flat_button(*args, **kwargs):
+    """그림자 없는 납작한 버튼. 앱의 모든 버튼이 이 모양을 쓴다."""
+    kwargs.setdefault("elevation", 0)
+    return ft.ElevatedButton(*args, **kwargs)
+
 def status_color(s):
-    return STATUS_COLORS.get(s, "#374151")
+    return STATUS_COLORS.get(s, "#3E4957")
 
 async def main(page: ft.Page):
     global ONLINE_HOLIDAYS
     page.title = APP_NAME
     page.theme_mode = "light"
+    page.bgcolor = "#FFFFFF"
+    page.theme = ft.Theme(
+        color_scheme_seed="#3F6EA8",
+        color_scheme=ft.ColorScheme(
+            primary="#3F6EA8", surface="#FFFFFF", on_surface="#1F2937", on_surface_variant="#6B7280",
+            outline="#CBD2DB", outline_variant="#E9ECF1", surface_tint="#FFFFFF",
+            surface_container_high="#FFFFFF", surface_container="#FFFFFF", surface_container_low="#FFFFFF",
+        ),
+        button_theme=ft.ButtonTheme(style=ft.ButtonStyle(elevation=0)),
+        dialog_theme=ft.DialogTheme(bgcolor="#FFFFFF", shape=ft.RoundedRectangleBorder(radius=18)),
+    )
 
     # 외부 앱(전화 다이얼러 등)을 여는 Flet 서비스
     # Service는 화면 레이어(overlay)가 아니라 page.services에 등록해야 한다.
@@ -402,16 +420,16 @@ async def main(page: ft.Page):
         return ft.Stack([card], expand=True)
 
     # 메인 상단 텍스트 레이블 선언
-    month_title = ft.Text("", size=20, weight="bold", text_align="center")
-    stats_text = ft.Text("", size=13, weight="bold", color="#1E3A8A")
-    morning_count_text = ft.Text("", size=11, weight="normal", color="#1E3A8A")
-    afternoon_count_text = ft.Text("", size=11, weight="normal", color="#1E3A8A")
-    mangeun_text = ft.Text("", size=13, weight="bold", color="#1E3A8A")
-    mangeun_value_text = ft.Text("", size=13, weight="bold", color="#1E3A8A")
-    annual_used_text = ft.Text("", size=13, weight="bold", color="#1E3A8A")
-    annual_remaining_text = ft.Text("", size=13, weight="bold", color="#1E3A8A")
+    month_title = ft.Text("", size=18, weight="w600", text_align="center")
+    stats_text = ft.Text("", size=13, weight="w500", color="#1F2937")
+    morning_count_text = ft.Text("", size=11, weight="normal", color="#1F2937")
+    afternoon_count_text = ft.Text("", size=11, weight="normal", color="#1F2937")
+    mangeun_text = ft.Text("", size=13, weight="w500", color="#1F2937")
+    mangeun_value_text = ft.Text("", size=13, weight="w500", color="#1F2937")
+    annual_used_text = ft.Text("", size=13, weight="w500", color="#1F2937")
+    annual_remaining_text = ft.Text("", size=13, weight="w500", color="#1F2937")
     join_date_text = ft.Text(
-        "", size=9.5, weight="bold", color="#1E3A8A",
+        "", size=9.5, weight="w500", color="#1F2937",
         no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
     )
 
@@ -444,16 +462,16 @@ async def main(page: ft.Page):
     # [화면 구역] 📞 전화번호부 관리 페이지 레이아웃
     phonebook_zone_container = ft.Container(
         content=ft.Column([
-            ft.Row([ft.Text("🚌 기사 연락처", size=16, weight="bold", color="#1E3A8A")]),
+            ft.Row([ft.Text("기사 연락처", size=16, weight="w600", color="#1F2937")]),
             ft.Divider(height=1),
             ft.Row([
-                pb_name := ft.TextField(cursor_width=1, label="이름/직책", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8),
-                pb_phone := ft.TextField(cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE),
-                ft.ElevatedButton(content=ft.Text("추가", size=12, weight="bold", color="white"), bgcolor="#2563EB", width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_phonebook_item())
+                pb_name := ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="이름/직책", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8),
+                pb_phone := ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE),
+                flat_button(content=ft.Text("추가", size=12, weight="w500", color="white"), bgcolor="#3F6EA8", width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_phonebook_item())
             ], spacing=4),
             ft.Column(
                 [
-                    ft.Divider(height=1, color="#E2E8F0"),
+                    ft.Divider(height=1, color="#E9ECF1"),
                     phonebook_items_column,
                 ],
                 spacing=2,
@@ -468,7 +486,7 @@ async def main(page: ft.Page):
     def nav_button(icon, label, tab, on_click):
         return ft.Container(
             content=ft.Column([
-                ft.Icon(icon, size=20), ft.Text(label, size=12, weight="bold", no_wrap=True),
+                ft.Icon(icon, size=20), ft.Text(label, size=12, weight="w500", no_wrap=True),
             ], spacing=0, tight=True, horizontal_alignment="center", alignment="center"),
             data=tab, expand=1, height=50, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
         )
@@ -509,7 +527,7 @@ async def main(page: ft.Page):
                 path.LineTo(right, top + join),
                 path.CubicTo(right, top + j, right + j, top, right + join, top),
                 path.Close(),
-            ], paint=ft.Paint(color="#2563EB", style=ft.PaintingStyle.FILL)),
+            ], paint=ft.Paint(color="#3F6EA8", style=ft.PaintingStyle.FILL)),
         ]
 
     def resize_nav_line(e):
@@ -527,12 +545,16 @@ async def main(page: ft.Page):
     # 달력 격자선을 연한 회색으로 변경
     # 기존보다 모바일 앱 느낌이 나도록 수정
     # ==========================================================
-    CALENDAR_GRID_LINE_COLOR = "#D6D9DE"
+    CALENDAR_GRID_LINE_COLOR = "#E9ECF1"
+    CALENDAR_CELL_BORDER = ft.Border(top=ft.BorderSide(1, CALENDAR_GRID_LINE_COLOR))
     CALENDAR_EVENT_LINE_HEIGHT = 13  # 달력 칸의 일정 한 줄 높이
 
     # 달력 최상단 요일 표시줄 (일~토)
     days_letters = ["일", "월", "화", "수", "목", "금", "토"]
-    weeks_header = ft.Row([ft.Container(content=ft.Text(d, size=13, weight="bold", color="#D93025" if d=="일" else ("#1A73E8" if d=="토" else "black")), expand=1, alignment=ft.Alignment(0, 0), padding=ft.Padding.symmetric(vertical=2), bgcolor="#E5E7EB", border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR)) for d in days_letters], alignment="spaceAround", spacing=0)
+    weeks_header = ft.Row([ft.Container(
+        content=ft.Text(d, size=11, color="#C2574F" if d == "일" else ("#3F6EA8" if d == "토" else "#6B7280")),
+        expand=1, alignment=ft.Alignment.CENTER, padding=ft.Padding.symmetric(vertical=4),
+    ) for d in days_letters], alignment="spaceAround", spacing=0)
     calendar_table = ft.Column([weeks_header, calendar_grid], spacing=0)
     weeks_header.on_size_change = lambda e: update_calendar_height(e, "weekday_height")
 
@@ -541,21 +563,21 @@ async def main(page: ft.Page):
     def rebuild_phonebook_view():
         phonebook_items_column.controls.clear()
         if not PHONEBOOK_LIST:
-            phonebook_items_column.controls.append(ft.Container(content=ft.Text("등록된 연락처가 없습니다.\n자주 쓰는 번호를 상단에 등록해 보세요!", size=13, color="grey", text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
+            phonebook_items_column.controls.append(ft.Container(content=ft.Text("등록된 연락처가 없습니다.\n자주 쓰는 번호를 상단에 등록해 보세요!", size=13, color="#6B7280", text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
         else:
             for index, item in enumerate(PHONEBOOK_LIST):
                 name = item.get("name", "")
                 phone = item.get("phone", "")
                 row_content = ft.Row([
-                    ft.Text(name, size=14, weight="bold", color="black", width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(phone, size=13, weight="bold", color="#1E3A8A", no_wrap=True, expand=True),
+                    ft.Text(name, size=14, weight="w500", color="#1F2937", width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(phone, size=13, weight="w500", color="#1F2937", no_wrap=True, expand=True),
                     ft.Row([
-                        ft.IconButton(ft.Icons.PHONE, icon_color="green", icon_size=20, width=32, height=32, padding=0, on_click=lambda e, p=phone: make_call(p)),
-                        ft.ElevatedButton(content=ft.Container(ft.Text("수정", size=10, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#2563EB", width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("phonebook", idx)),
+                        ft.IconButton(ft.Icons.PHONE, icon_color="#4F7F5C", icon_size=20, width=32, height=32, padding=0, on_click=lambda e, p=phone: make_call(p)),
+                        flat_button(content=ft.Container(ft.Text("수정", size=10, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#3F6EA8", width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("phonebook", idx)),
                     ], spacing=6, tight=True),
                 ], alignment="spaceBetween", spacing=6)
 
-                phonebook_items_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, "#E2E8F0"))))
+                phonebook_items_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, "#E9ECF1"))))
         page.update()
 
     # 🚨 긴급연락처 목록을 화면에 다시 그려주는 함수 (사무실/정비실 최상단 고정 정렬 기능 포함)
@@ -572,31 +594,31 @@ async def main(page: ft.Page):
         EMERGENCY_LIST.sort(key=get_sort_key)
 
         if len(EMERGENCY_LIST) == 0:
-            target_column.controls.append(ft.Container(content=ft.Text("등록된 긴급 연락처가 없습니다.\n사무실, 정비실 번호를 등록해 보세요!", size=13, color="grey", text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
+            target_column.controls.append(ft.Container(content=ft.Text("등록된 긴급 연락처가 없습니다.\n사무실, 정비실 번호를 등록해 보세요!", size=13, color="#6B7280", text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
         else:
             for index, item in enumerate(EMERGENCY_LIST):
                 name = item.get("name", "")
                 phone = item.get("phone", "")
                 display_phone = phone if phone else "(번호 없음)"
                 row_content = ft.Row([
-                    ft.Text(name, size=14, weight="normal", color="black", width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(display_phone, size=13, weight="bold", color="#1E3A8A", no_wrap=True, expand=True),
+                    ft.Text(name, size=14, weight="normal", color="#1F2937", width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                    ft.Text(display_phone, size=13, weight="w500", color="#1F2937", no_wrap=True, expand=True),
                     ft.Row([
-                        ft.IconButton(ft.Icons.PHONE, icon_color="green", icon_size=20, width=32, height=32, padding=0, on_click=lambda e, ph=phone: make_call(ph)),
-                        ft.ElevatedButton(content=ft.Container(ft.Text("수정", size=10, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#2563EB", width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("emergency", idx)),
+                        ft.IconButton(ft.Icons.PHONE, icon_color="#4F7F5C", icon_size=20, width=32, height=32, padding=0, on_click=lambda e, ph=phone: make_call(ph)),
+                        flat_button(content=ft.Container(ft.Text("수정", size=10, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#3F6EA8", width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("emergency", idx)),
                     ], spacing=6, tight=True),
                 ], alignment="spaceBetween", spacing=6)
 
-                target_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, "#E2E8F0"))))
+                target_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, "#E9ECF1"))))
         page.update()
 
     # ⚙️ 설정 화면 - 반복 근무 패턴 선택 (예: 4일오전 4일오후 등 순환근무 자동 채우기)
-    pattern_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    pattern_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
     pending_pattern_name = {"value": None}
     popup_view_mode = {"mode": "list", "confirm_idx": None}
 
     def pattern_slot_color(slot_status):
-        return {"오전": "#1A73E8", "오후": "#7E22CE", "휴무": "#D93025", "전일": "#137333", "근무": "#137333"}.get(slot_status, "black")
+        return {"오전": "#3F6EA8", "오후": "#7B5EA7", "휴무": "#C2574F", "전일": "#4F7F5C", "근무": "#4F7F5C"}.get(slot_status, "black")
 
     def close_pattern_popup(e):
         pattern_popup_layer.visible = False
@@ -684,53 +706,53 @@ async def main(page: ft.Page):
             for i, slot_status in enumerate(pat):
                 is_today = (i == idx)
                 slot_chips.append(ft.Container(
-                    content=ft.Text(slot_status, size=15, weight="bold", color="#137333" if is_today else pattern_slot_color(slot_status)),
+                    content=ft.Text(slot_status, size=15, weight="w500", color="#4F7F5C" if is_today else pattern_slot_color(slot_status)),
                     width=76, height=52, alignment=ft.Alignment.CENTER, border_radius=8,
-                    bgcolor="#DCFCE7" if is_today else "#F1F5F9",
-                    border=ft.Border.all(2, "#16A34A") if is_today else None,
+                    bgcolor="#E8F3EB" if is_today else "#F3F5F8",
+                    border=ft.Border.all(2, "#4F7F5C") if is_today else None,
                 ))
             pattern_popup_layer.content = make_full_width_sheet(ft.Column([
-                    ft.Text("✅ 근무형태 적용 완료", size=16, weight="bold", color="#137333"),
+                    ft.Text("근무형태 적용 완료", size=16, weight="w600", color="#4F7F5C"),
                     ft.Divider(height=1),
-                    ft.Text(f"근무형태: {pending_pattern_name['value']}", size=14, weight="bold", color="black"),
-                    ft.Text(f"기준일: {popup_view_mode['applied_date']}  (초록색 칸이 오늘 근무: {today_status})", size=12, color="grey"),
-                    ft.Text(f"적용 범위: {popup_view_mode['applied_scope']}", size=12, color="#2563EB"),
+                    ft.Text(f"근무형태: {pending_pattern_name['value']}", size=14, weight="w500", color="#1F2937"),
+                    ft.Text(f"기준일: {popup_view_mode['applied_date']}  (초록색 칸이 오늘 근무: {today_status})", size=12, color="#6B7280"),
+                    ft.Text(f"적용 범위: {popup_view_mode['applied_scope']}", size=12, color="#3F6EA8"),
                     ft.Row(slot_chips, wrap=True, spacing=6, run_spacing=6),
-                    ft.Text("직접 입력한 날짜와 이전 근무 이력은 그대로 유지됩니다.", size=12, color="grey"),
-                    ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#2563EB", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=finish_pattern_apply)], spacing=8),
+                    ft.Text("직접 입력한 날짜와 이전 근무 이력은 그대로 유지됩니다.", size=12, color="#6B7280"),
+                    ft.Row([flat_button(content=ft.Container(ft.Text("확인", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#3F6EA8", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=finish_pattern_apply)], spacing=8),
                 ], spacing=10, tight=True, horizontal_alignment="stretch"))
             return
         if popup_view_mode["mode"] == "apply_scope":
             pattern_popup_layer.content = make_full_width_sheet(ft.Column([
-                    ft.Text("근무형태 변경", size=16, weight="bold", color="black"),
-                    ft.Text("새 근무형태를 언제부터 적용할까요?\n이전 기간의 근무 이력은 그대로 유지됩니다.", size=13, color="black", text_align="center"),
-                    ft.ElevatedButton(content=ft.Text("이번 달부터 적용", size=14, weight="bold"), height=42, bgcolor="#2563EB", color="white", on_click=apply_pattern_this_month),
-                    ft.ElevatedButton(content=ft.Text("다음 달부터 적용", size=14, weight="bold"), height=42, bgcolor="#1E3A8A", color="white", on_click=apply_pattern_next_month),
-                    ft.ElevatedButton(content=ft.Text("취소", size=14, weight="bold"), height=38, bgcolor="grey", color="white", on_click=back_to_slot_list),
+                    ft.Text("근무형태 변경", size=16, weight="w600", color="#1F2937"),
+                    ft.Text("새 근무형태를 언제부터 적용할까요?\n이전 기간의 근무 이력은 그대로 유지됩니다.", size=13, color="#1F2937", text_align="center"),
+                    flat_button(content=ft.Text("이번 달부터 적용", size=14, weight="w500"), height=42, bgcolor="#3F6EA8", color="white", on_click=apply_pattern_this_month),
+                    flat_button(content=ft.Text("다음 달부터 적용", size=14, weight="w500"), height=42, bgcolor="#3F6EA8", color="white", on_click=apply_pattern_next_month),
+                    flat_button(content=ft.Text("취소", size=14, weight="w500"), height=38, bgcolor="#EEF1F5", color="#1F2937", on_click=back_to_slot_list),
                 ], spacing=10, tight=True, horizontal_alignment="stretch"))
             return
         if pending_pattern_name["value"] == "격일제":
             # 🔁 격일제는 근무/휴무 2가지뿐이라 "몇 번째 근무"를 물어볼 필요가 없음
             # → 오늘이 근무인지 휴무인지만 고르면 그 기준으로 이후 날짜가 하루씩 번갈아 자동 채워짐
             pattern_popup_layer.content = make_full_width_sheet(ft.Column([
-                    ft.Text("오늘 격일제 근무를 선택하세요", size=15, weight="bold", color="black"),
-                    ft.Text("선택한 상태를 기준으로 이후 근무/휴무가 하루씩 번갈아 자동 설정됩니다.", size=12, color="grey"),
+                    ft.Text("오늘 격일제 근무를 선택하세요", size=15, weight="w500", color="#1F2937"),
+                    ft.Text("선택한 상태를 기준으로 이후 근무/휴무가 하루씩 번갈아 자동 설정됩니다.", size=12, color="#6B7280"),
                     ft.Row([
-                        ft.ElevatedButton(content=ft.Container(ft.Text("오늘 근무", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#137333", expand=1, height=44, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: request_pattern_apply(0)),
-                        ft.ElevatedButton(content=ft.Container(ft.Text("오늘 휴무", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#D93025", expand=1, height=44, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: request_pattern_apply(1)),
+                        flat_button(content=ft.Container(ft.Text("오늘 근무", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#4F7F5C", expand=1, height=44, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: request_pattern_apply(0)),
+                        flat_button(content=ft.Container(ft.Text("오늘 휴무", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#C2574F", expand=1, height=44, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: request_pattern_apply(1)),
                     ], spacing=8),
-                    ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("닫기", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_popup)], spacing=8),
+                    ft.Row([flat_button(content=ft.Container(ft.Text("닫기", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_popup)], spacing=8),
                 ], spacing=14, tight=True, horizontal_alignment="stretch"))
             return
         if popup_view_mode["mode"] == "confirm" and popup_view_mode["confirm_idx"] is not None:
             idx = popup_view_mode["confirm_idx"]
             slot_status = pat[idx] if idx < len(pat) else ""
             pattern_popup_layer.content = make_full_width_sheet(ft.Column([
-                    ft.Text(f"{pending_pattern_name['value']}", size=15, weight="bold", color="black"),
-                    ft.Text(f"오늘을 {idx+1}번째 근무({slot_status})로\n적용하시겠습니까?", size=14, color="black", text_align="center"),
+                    ft.Text(f"{pending_pattern_name['value']}", size=15, weight="w500", color="#1F2937"),
+                    ft.Text(f"오늘을 {idx+1}번째 근무({slot_status})로\n적용하시겠습니까?", size=14, color="#1F2937", text_align="center"),
                     ft.Row([
-                        ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#2563EB", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_apply_pattern),
-                        ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=back_to_slot_list),
+                        flat_button(content=ft.Container(ft.Text("확인", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#3F6EA8", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_apply_pattern),
+                        flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=back_to_slot_list),
                     ], spacing=8),
                 ], spacing=14, tight=True, horizontal_alignment="stretch"))
         else:
@@ -738,17 +760,17 @@ async def main(page: ft.Page):
             for i, slot_status in enumerate(pat):
                 slot_rows.append(
                     ft.Container(
-                        content=ft.Text(f"{i+1}. {slot_status}", size=14, weight="bold", color=pattern_slot_color(slot_status)),
-                        bgcolor="#F1F5F9", alignment=ft.Alignment.CENTER_LEFT,
+                        content=ft.Text(f"{i+1}. {slot_status}", size=14, weight="w500", color=pattern_slot_color(slot_status)),
+                        bgcolor="#F3F5F8", alignment=ft.Alignment.CENTER_LEFT,
                         padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6,
                         on_click=lambda e, idx=i: select_pattern_slot(idx),
                     )
                 )
             pattern_popup_layer.content = make_full_width_sheet(ft.Column([
-                    ft.Text(f"오늘 근무선택 ({pending_pattern_name['value']})", size=15, weight="bold", color="black"),
-                    ft.Text("오늘이 몇 번째 근무인지 선택하세요.", size=12, color="grey"),
+                    ft.Text(f"오늘 근무선택 ({pending_pattern_name['value']})", size=15, weight="w500", color="#1F2937"),
+                    ft.Text("오늘이 몇 번째 근무인지 선택하세요.", size=12, color="#6B7280"),
                     ft.Column(slot_rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(360, len(pat) * 48), horizontal_alignment="stretch"),
-                    ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("닫기", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_popup)], spacing=8),
+                    ft.Row([flat_button(content=ft.Container(ft.Text("닫기", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_popup)], spacing=8),
                 ], spacing=10, tight=True, horizontal_alignment="stretch"))
 
     def open_pattern_popup(pattern_name):
@@ -758,7 +780,7 @@ async def main(page: ft.Page):
         pattern_popup_layer.visible = True
         page.update()
 
-    pattern_name_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    pattern_name_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
 
     def close_pattern_name_popup(e=None):
         pattern_name_popup_layer.visible = False
@@ -774,25 +796,25 @@ async def main(page: ft.Page):
         clear_pattern(None)
 
     def open_pattern_name_popup(e=None):
-        direct_row = ft.Container(content=ft.Text("직접입력 (패턴 사용 안함)", size=15, weight="bold", color="grey"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=pick_direct_input)
-        rows = [ft.Container(content=ft.Text(name, size=15, weight="bold", color="black"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=lambda e, n=name: pick_pattern_name(n)) for name in WORK_PATTERNS.keys()]
+        direct_row = ft.Container(content=ft.Text("직접입력 (패턴 사용 안함)", size=15, weight="w500", color="#6B7280"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=pick_direct_input)
+        rows = [ft.Container(content=ft.Text(name, size=15, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=lambda e, n=name: pick_pattern_name(n)) for name in WORK_PATTERNS.keys()]
         all_rows = [direct_row] + rows
         pattern_name_popup_layer.content = make_full_width_sheet(ft.Column([
-                ft.Text("근무형태 선택", size=16, weight="bold", color="black"),
+                ft.Text("근무형태 선택", size=16, weight="w600", color="#1F2937"),
                 ft.Column(all_rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(340, len(all_rows) * 48), horizontal_alignment="stretch"),
                 ft.Divider(height=1),
-                ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_name_popup)], spacing=8),
+                ft.Row([flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_pattern_name_popup)], spacing=8),
             ], spacing=10, tight=True, horizontal_alignment="stretch"))
         pattern_name_popup_layer.visible = True
         page.update()
 
-    pattern_select_box = ft.ElevatedButton(
+    pattern_select_box = flat_button(
         content=ft.Text("선택 / 변경", size=13, color="white"),
-        width=112, height=32, bgcolor="#2563EB", color="white",
+        width=112, height=32, bgcolor="#3F6EA8", color="white",
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
         on_click=open_pattern_name_popup,
     )
-    pattern_status_text = ft.Text("", size=12, color="grey")
+    pattern_status_text = ft.Text("", size=12, color="#6B7280")
 
     def format_sync_time(epoch_millis):
         if not epoch_millis:
@@ -1016,7 +1038,7 @@ async def main(page: ft.Page):
         label="사용", value=alarm_settings_state["afternoon_enabled"],
         on_change=lambda e: page.run_task(update_alarm_option, "afternoon_enabled", e.control.value),
     )
-    alarm_morning_time = ft.TextField(
+    alarm_morning_time = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         label="시간-숫자만", value=alarm_settings_state["morning_time"], width=110,
         dense=True, content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
         text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
@@ -1026,7 +1048,7 @@ async def main(page: ft.Page):
         on_blur=lambda e: page.run_task(update_alarm_time, "morning_time", e.control),
         on_submit=lambda e: page.run_task(update_alarm_time, "morning_time", e.control),
     )
-    alarm_afternoon_time = ft.TextField(
+    alarm_afternoon_time = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         label="시간-숫자만", value=alarm_settings_state["afternoon_time"], width=110,
         dense=True, content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
         text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
@@ -1048,21 +1070,21 @@ async def main(page: ft.Page):
         height=26, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)),
         content=ft.Text("설정 필요"), on_click=lambda e: page.run_task(request_full_screen_permission)
     )
-    test_alarm_button = ft.ElevatedButton(
-        content=ft.Text("켜기", size=12, no_wrap=True), bgcolor="#2563EB", color="white", width=64,
+    test_alarm_button = flat_button(
+        content=ft.Text("켜기", size=12, no_wrap=True), bgcolor="#3F6EA8", color="white", width=64,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=ft.Padding.symmetric(horizontal=8, vertical=4)),
         on_click=lambda e: page.run_task(run_test_alarm),
     )
-    stop_alarm_button = ft.ElevatedButton(
-        content=ft.Text("끄기", size=12, no_wrap=True), bgcolor="#D93025", color="white", width=64,
+    stop_alarm_button = flat_button(
+        content=ft.Text("끄기", size=12, no_wrap=True), bgcolor="#C2574F", color="white", width=64,
         style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=ft.Padding.symmetric(horizontal=8, vertical=4)),
         on_click=lambda e: page.run_task(stop_alarm_now),
     )
-    alarm_last_sync_text = ft.Text("없음", size=12, weight="bold")
-    alarm_reserved_count_text = ft.Text("0개", size=12, weight="bold")
-    alarm_current_text = ft.Text("없음", size=12, weight="bold")
-    alarm_message_text = ft.Text("", size=11, color="#D93025")
-    alarm_settings_summary_text = ft.Text("사용 안 함", size=12, color="#64748B")
+    alarm_last_sync_text = ft.Text("없음", size=12, weight="w500")
+    alarm_reserved_count_text = ft.Text("0개", size=12, weight="w500")
+    alarm_current_text = ft.Text("없음", size=12, weight="w500")
+    alarm_message_text = ft.Text("", size=11, color="#C2574F")
+    alarm_settings_summary_text = ft.Text("사용 안 함", size=12, color="#6B7280")
 
     def close_alarm_settings_popup(e=None):
         alarm_settings_popup_layer.visible = False
@@ -1072,12 +1094,12 @@ async def main(page: ft.Page):
         refresh_alarm_controls()
         alarm_settings_popup_layer.content = make_full_width_sheet(
             ft.Column([
-                ft.Text("⏰ 알람 설정", size=16, weight="bold", color="#1E3A8A"),
+                ft.Text("알람 설정", size=16, weight="w600", color="#1F2937"),
                 alarm_master_switch,
                 ft.Divider(height=1),
-                ft.Text("오전근무 기본 알람", size=13, weight="bold"),
+                ft.Text("오전근무 기본 알람", size=13, weight="w500"),
                 ft.Row([alarm_morning_switch, alarm_morning_time], alignment="spaceBetween"),
-                ft.Text("오후근무 기본 알람", size=13, weight="bold"),
+                ft.Text("오후근무 기본 알람", size=13, weight="w500"),
                 ft.Row([alarm_afternoon_switch, alarm_afternoon_time], alignment="spaceBetween"),
                 ft.Divider(height=1),
                 ft.Column([
@@ -1090,11 +1112,11 @@ async def main(page: ft.Page):
                     ft.Row([test_alarm_button, stop_alarm_button], spacing=6, tight=True),
                 ], alignment="spaceBetween"),
                 ft.Divider(height=1),
-                ft.Row([ft.Text("마지막 동기화", size=11, color="grey"), alarm_last_sync_text], alignment="spaceBetween"),
-                ft.Row([ft.Text("예약된 알람", size=11, color="grey"), alarm_reserved_count_text], alignment="spaceBetween"),
-                ft.Row([ft.Text("현재 울리는 알람", size=11, color="grey"), alarm_current_text], alignment="spaceBetween"),
+                ft.Row([ft.Text("마지막 동기화", size=11, color="#6B7280"), alarm_last_sync_text], alignment="spaceBetween"),
+                ft.Row([ft.Text("예약된 알람", size=11, color="#6B7280"), alarm_reserved_count_text], alignment="spaceBetween"),
+                ft.Row([ft.Text("현재 울리는 알람", size=11, color="#6B7280"), alarm_current_text], alignment="spaceBetween"),
                 alarm_message_text,
-                ft.ElevatedButton("닫기", bgcolor="#64748B", color="white", on_click=close_alarm_settings_popup),
+                flat_button("닫기", bgcolor="#EEF1F5", color="#1F2937", on_click=close_alarm_settings_popup),
             ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=530,
                horizontal_alignment="stretch"),
             top=45,
@@ -1111,11 +1133,11 @@ async def main(page: ft.Page):
         "view": None,
         "delete_confirm_id": None,
     }
-    route_message_text = ft.Text("", size=11, color="#D93025")
-    route_number_field = ft.TextField(label="노선번호", height=44, text_size=13)
-    weekday_count_field = ft.TextField(label="평일 운행대수", height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
-    saturday_count_field = ft.TextField(label="토요일 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
-    sunday_count_field = ft.TextField(label="일요일(공휴일) 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
+    route_message_text = ft.Text("", size=11, color="#C2574F")
+    route_number_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="노선번호", height=44, text_size=13)
+    weekday_count_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="평일 운행대수", height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
+    saturday_count_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="토요일 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
+    sunday_count_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="일요일(공휴일) 운행대수" + (" (없으면 비워 두세요)" if IS_GENERAL else ""), height=44, text_size=13, keyboard_type=ft.KeyboardType.NUMBER)
 
     def close_route_popup(e=None):
         route_settings_popup_layer.visible = False
@@ -1161,7 +1183,7 @@ async def main(page: ft.Page):
         rebuild_interface()
         show_route_list()
         route_message_text.value = f"{depot} {company_route_label(number)} 노선을 등록했습니다."
-        route_message_text.color = "#137333"
+        route_message_text.color = "#4F7F5C"
         page.update()
 
     def open_company_route_picker(depot):
@@ -1174,10 +1196,10 @@ async def main(page: ft.Page):
         for number in DEPOT_ROUTES.get(depot, ()):
             already_registered = number in registered
             buttons.append(
-                ft.ElevatedButton(
+                flat_button(
                     company_route_label(number) + (" · 등록됨" if already_registered else ""),
                     disabled=already_registered,
-                    bgcolor="#CBD5E1" if already_registered else "#2563EB",
+                    bgcolor="#CBD5E1" if already_registered else "#3F6EA8",
                     color="white",
                     height=42,
                     on_click=lambda e, d=depot, n=number: register_company_route(d, n),
@@ -1185,20 +1207,20 @@ async def main(page: ft.Page):
             )
         locked = routes_state.get("selected_company") in DEPOT_ROUTES
         actions = [
-            ft.ElevatedButton("취소", expand=1, bgcolor="grey", color="white", on_click=close_route_popup)
+            flat_button("취소", expand=1, bgcolor="#EEF1F5", color="#1F2937", on_click=close_route_popup)
         ]
         if not locked:
             actions.insert(
                 0,
-                ft.ElevatedButton(
-                    "뒤로가기", expand=1, bgcolor="#64748B", color="white",
+                flat_button(
+                    "뒤로가기", expand=1, bgcolor="#EEF1F5", color="#1F2937",
                     on_click=open_company_depot_picker,
                 ),
             )
         route_settings_popup_layer.content = make_full_width_sheet(
             ft.Column([
-                ft.Text(f"{depot} 노선 선택", size=16, weight="bold", color="#1E3A8A"),
-                ft.Text("등록할 노선을 선택하세요.", size=12, color="#64748B"),
+                ft.Text(f"{depot} 노선 선택", size=16, weight="w600", color="#1F2937"),
+                ft.Text("등록할 노선을 선택하세요.", size=12, color="#6B7280"),
                 ft.Column(buttons, spacing=8, horizontal_alignment="stretch"),
                 ft.Row(actions, spacing=8),
             ], spacing=10, tight=True, horizontal_alignment="stretch"),
@@ -1210,18 +1232,18 @@ async def main(page: ft.Page):
     def open_company_depot_picker(e=None):
         route_editor_state["view"] = "company_depot"
         depot_buttons = [
-            ft.ElevatedButton(
-                depot, bgcolor="#2563EB", color="white", height=46,
+            flat_button(
+                depot, bgcolor="#3F6EA8", color="white", height=46,
                 on_click=lambda e, d=depot: open_company_route_picker(d),
             )
             for depot in DEPOT_ROUTES
         ]
         route_settings_popup_layer.content = make_full_width_sheet(
             ft.Column([
-                ft.Text("노선 추가", size=16, weight="bold", color="#1E3A8A"),
-                ft.Text("회사를 선택하세요.", size=12, color="#64748B"),
+                ft.Text("노선 추가", size=16, weight="w600", color="#1F2937"),
+                ft.Text("회사를 선택하세요.", size=12, color="#6B7280"),
                 *depot_buttons,
-                ft.ElevatedButton("취소", bgcolor="#64748B", color="white", on_click=close_route_popup),
+                flat_button("취소", bgcolor="#EEF1F5", color="#1F2937", on_click=close_route_popup),
             ], spacing=10, tight=True, horizontal_alignment="stretch"),
             top=110,
         )
@@ -1257,25 +1279,25 @@ async def main(page: ft.Page):
         route_settings_popup_layer.content = make_full_width_sheet(
             ft.Column(
                 [
-                    ft.Text("노선 삭제", size=16, weight="bold", color="#D93025"),
+                    ft.Text("노선 삭제", size=16, weight="w600", color="#C2574F"),
                     ft.Text(
                         f"{route_number}번 노선을 삭제하시겠습니까?{history_notice}",
                         size=13,
-                        color="black",
+                        color="#1F2937",
                     ),
                     ft.Row(
                         [
-                            ft.ElevatedButton(
+                            flat_button(
                                 "취소",
                                 expand=1,
-                                bgcolor="#64748B",
-                                color="white",
+                                bgcolor=SOFT_BUTTON,
+                                color="#1F2937",
                                 on_click=show_route_list,
                             ),
-                            ft.ElevatedButton(
+                            flat_button(
                                 "확인",
                                 expand=1,
-                                bgcolor="#D93025",
+                                bgcolor="#C2574F",
                                 color="white",
                                 on_click=lambda e, rid=route_id: confirm_delete_route(rid),
                             ),
@@ -1351,35 +1373,35 @@ async def main(page: ft.Page):
             is_default = route["id"] == routes_state["default_route_id"]
             rows.append(ft.Container(content=ft.Column([
                 ft.Row([
-                    ft.Column([ft.Text(f"{route['route_number']}번", size=15, weight="bold"), ft.Text("기본 노선" if is_default else "등록 노선", size=11, color="#2563EB" if is_default else "grey")], spacing=1),
+                    ft.Column([ft.Text(f"{route['route_number']}번", size=15, weight="w500"), ft.Text("기본 노선" if is_default else "등록 노선", size=11, color="#3F6EA8" if is_default else "grey")], spacing=1),
                     ft.Row([
                         ft.TextButton("기본지정", disabled=is_default, on_click=lambda e, rid=route["id"]: set_default_route(rid)),
                         ft.TextButton("수정", visible=not is_company_route_number(route["route_number"]), on_click=lambda e, rid=route["id"]: open_route_form(rid)),
                         ft.TextButton("삭제", on_click=lambda e, rid=route["id"]: delete_route(rid)),
                     ], spacing=0),
                 ], alignment="spaceBetween"),
-                ft.Text(f"평일 {route['fleet_counts']['weekday']}대 · 토요일 {route['fleet_counts']['saturday']}대 · 일요일/공휴일 {route['fleet_counts']['sunday']}대", size=11, color="#64748B"),
-            ], spacing=3), padding=10, border=ft.Border.all(1, "#E2E8F0"), border_radius=8))
+                ft.Text(f"평일 {route['fleet_counts']['weekday']}대 · 토요일 {route['fleet_counts']['saturday']}대 · 일요일/공휴일 {route['fleet_counts']['sunday']}대", size=11, color="#6B7280"),
+            ], spacing=3), padding=10, border=ft.Border.all(1, "#E9ECF1"), border_radius=8))
         if not rows:
             rows.append(ft.Text(
                 "등록하지 않아도 날짜마다 첫탕 시간을 직접 넣을 수 있습니다.\n\n"
                 "순번별 첫탕 시간을 등록해 두면 달력에서 순번만 골라도 첫탕이 자동으로 나옵니다."
                 if IS_GENERAL else "등록된 노선이 없습니다. 노선을 먼저 등록해 주세요.",
-                size=12, color="grey",
+                size=12, color="#6B7280",
             ))
         route_message_text.value = ""
-        route_message_text.color = "#D93025"
+        route_message_text.color = "#C2574F"
         company = routes_state.get("selected_company", "")
         company_notice = ft.Text(
-            f"현재 선택한 회사는 {company}입니다.", size=12, weight="bold", color="#1E3A8A"
+            f"현재 선택한 회사는 {company}입니다.", size=12, weight="w500", color="#1F2937"
         ) if company in DEPOT_ROUTES else ft.Container(height=0)
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text(ROUTE_MENU_TITLE, size=16, weight="bold", color="#1E3A8A"),
+            ft.Text(ROUTE_MENU_TITLE, size=16, weight="w600", color="#1F2937"),
             company_notice,
             ft.Column(rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=350),
             route_message_text,
-            ft.ElevatedButton("노선 추가", icon=ft.Icons.ADD, bgcolor="#2563EB", color="white", on_click=open_company_route_add),
-            ft.ElevatedButton("닫기", bgcolor="#64748B", color="white", on_click=close_route_popup),
+            flat_button("노선 추가", icon=ft.Icons.ADD, bgcolor="#3F6EA8", color="white", on_click=open_company_route_add),
+            flat_button("닫기", bgcolor="#EEF1F5", color="#1F2937", on_click=close_route_popup),
         ], spacing=8, tight=True, horizontal_alignment="stretch"), top=45)
         route_settings_popup_layer.visible = True
         page.update()
@@ -1405,13 +1427,13 @@ async def main(page: ft.Page):
         sunday_count_field.value = str(draft["fleet_counts"]["sunday"] or "")
         route_message_text.value = ""
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text("노선 기본정보", size=16, weight="bold", color="#1E3A8A"),
+            ft.Text("노선 기본정보", size=16, weight="w600", color="#1F2937"),
             route_number_field, weekday_count_field, saturday_count_field, sunday_count_field,
-            ft.Text("운행대수를 줄여도 숨겨진 상위 순번 시간은 안전하게 보존됩니다.", size=11, color="#64748B"),
+            ft.Text("운행대수를 줄여도 숨겨진 상위 순번 시간은 안전하게 보존됩니다.", size=11, color="#6B7280"),
             route_message_text,
             ft.Row([
-                ft.ElevatedButton("취소", expand=1, bgcolor="#64748B", color="white", on_click=close_route_popup),
-                ft.ElevatedButton("다음", expand=1, bgcolor="#2563EB", color="white", on_click=open_route_times),
+                flat_button("취소", expand=1, bgcolor="#EEF1F5", color="#1F2937", on_click=close_route_popup),
+                flat_button("다음", expand=1, bgcolor="#3F6EA8", color="white", on_click=open_route_times),
             ], spacing=8),
             # 모바일 키보드가 열린 상태에서도 마지막 입력칸과 버튼을
             # 충분히 위로 올릴 수 있도록 하단 스크롤 여백을 둔다.
@@ -1464,41 +1486,41 @@ async def main(page: ft.Page):
             for order in range(1, draft["fleet_counts"][day] + 1):
                 morning_key = (day, "morning", str(order))
                 afternoon_key = (day, "afternoon", str(order))
-                morning = ft.TextField(label="오전", value=route_editor_state["time_values"].get(morning_key, draft["first_trip_times"][day]["morning"].get(str(order), "")), hint_text="HH:MM", width=112, height=40, text_size=12, keyboard_type=ft.KeyboardType.DATETIME, on_change=format_route_time_input)
-                afternoon = ft.TextField(label="오후", value=route_editor_state["time_values"].get(afternoon_key, draft["first_trip_times"][day]["afternoon"].get(str(order), "")), hint_text="HH:MM", width=112, height=40, text_size=12, keyboard_type=ft.KeyboardType.DATETIME, on_change=format_route_time_input)
+                morning = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="오전", value=route_editor_state["time_values"].get(morning_key, draft["first_trip_times"][day]["morning"].get(str(order), "")), hint_text="HH:MM", width=112, height=40, text_size=12, keyboard_type=ft.KeyboardType.DATETIME, on_change=format_route_time_input)
+                afternoon = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", label="오후", value=route_editor_state["time_values"].get(afternoon_key, draft["first_trip_times"][day]["afternoon"].get(str(order), "")), hint_text="HH:MM", width=112, height=40, text_size=12, keyboard_type=ft.KeyboardType.DATETIME, on_change=format_route_time_input)
                 fields[(day, "morning", str(order))], fields[(day, "afternoon", str(order))] = morning, afternoon
-                controls.append(ft.Row([ft.Text(f"{order}번", width=42, size=12, weight="bold"), morning, afternoon], spacing=6))
+                controls.append(ft.Row([ft.Text(f"{order}번", width=42, size=12, weight="w500"), morning, afternoon], spacing=6))
             if not controls:
                 continue
-            sections.extend([ft.Text(DAY_LABELS[day], size=14, weight="bold", color="#1E3A8A"), ft.Column(controls, spacing=4)])
+            sections.extend([ft.Text(DAY_LABELS[day], size=14, weight="w500", color="#1F2937"), ft.Column(controls, spacing=4)])
         route_editor_state["time_fields"] = fields
         route_message_text.value = ""
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text(f"{number}번 순번별 첫탕", size=16, weight="bold", color="#1E3A8A"),
-            ft.Text("시간은 0620 또는 06:20 형식으로 입력하세요.", size=11, color="#64748B"),
+            ft.Text(f"{number}번 순번별 첫탕", size=16, weight="w600", color="#1F2937"),
+            ft.Text("시간은 0620 또는 06:20 형식으로 입력하세요.", size=11, color="#6B7280"),
             # 목록과 하단 동작을 같은 스크롤에 넣어 키보드가 열린 상태에서도
             # 마지막 순번과 저장 버튼까지 위로 끌어올릴 수 있게 한다.
             ft.Column(sections, spacing=8),
             route_message_text,
             ft.Row([
-                ft.ElevatedButton(
+                flat_button(
                     content=ft.Container(
-                        ft.Text("뒤로가기", size=11, weight="bold", color="white", no_wrap=True),
+                        ft.Text("뒤로가기", size=11, weight="w500", color="#1F2937", no_wrap=True),
                         alignment=ft.Alignment.CENTER,
                     ),
-                    expand=1, bgcolor="#64748B", height=40,
+                    expand=1, bgcolor=SOFT_BUTTON, height=40,
                     style=ft.ButtonStyle(padding=0),
                     on_click=back_from_route_times,
                 ),
-                ft.ElevatedButton(
-                    content=ft.Text("취소", size=12, weight="bold", color="white", no_wrap=True),
-                    expand=1, bgcolor="grey", height=40,
+                flat_button(
+                    content=ft.Text("취소", size=12, weight="w500", color="#1F2937", no_wrap=True),
+                    expand=1, bgcolor=SOFT_BUTTON, height=40,
                     style=ft.ButtonStyle(padding=0),
                     on_click=close_route_popup,
                 ),
-                ft.ElevatedButton(
-                    content=ft.Text("저장", size=12, weight="bold", color="white", no_wrap=True),
-                    expand=1, bgcolor="#2563EB", height=40,
+                flat_button(
+                    content=ft.Text("저장", size=12, weight="w500", color="white", no_wrap=True),
+                    expand=1, bgcolor="#3F6EA8", height=40,
                     style=ft.ButtonStyle(padding=0),
                     on_click=save_route_editor,
                 ),
@@ -1542,12 +1564,12 @@ async def main(page: ft.Page):
         show_route_list()
 
     # 입사일 입력란은 평상시에 숨기고 입력/수정 Dialog에서만 표시한다.
-    join_date_field = ft.TextField(
+    join_date_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         label="입사일 (숫자 8자리)", hint_text="YYYYMMDD  예: 20200501",
         value="", text_size=14, width=260, height=50,
         keyboard_type=ft.KeyboardType.NUMBER,
     )
-    join_date_message = ft.Text("", size=11, color="#137333")
+    join_date_message = ft.Text("", size=11, color="#4F7F5C")
     join_date_dialog = ft.AlertDialog(modal=True)
 
     def sanitize_join_date_input(e=None):
@@ -1606,24 +1628,24 @@ async def main(page: ft.Page):
         join_date_field.error_text = None
         join_date_dialog.title = ft.Text(
             "입사일 수정" if current_value else "입사일 입력",
-            size=16, weight="bold", color="#1E3A8A",
+            size=16, weight="w600", color="#1F2937",
         )
         join_date_dialog.content = ft.Container(
             content=ft.Column([
                 join_date_field,
-                ft.Text("하이픈 없이 숫자 8자리만 입력하세요.  예: 20200501", size=11, color="#64748B"),
+                ft.Text("하이픈 없이 숫자 8자리만 입력하세요.  예: 20200501", size=11, color="#6B7280"),
             ], spacing=8, tight=True),
             width=270,
         )
         buttons = []
         if current_value:
             buttons.append(ft.TextButton(
-                "삭제", style=ft.ButtonStyle(color="#D93025"),
+                "삭제", style=ft.ButtonStyle(color="#C2574F"),
                 on_click=lambda e: page.run_task(delete_join_date),
             ))
         buttons.extend([
-            ft.TextButton("취소", style=ft.ButtonStyle(color="#64748B"), on_click=close_join_date_dialog),
-            ft.TextButton("저장", style=ft.ButtonStyle(color="#2563EB"), on_click=lambda e: page.run_task(save_join_date)),
+            ft.TextButton("취소", style=ft.ButtonStyle(color="#6B7280"), on_click=close_join_date_dialog),
+            ft.TextButton("저장", style=ft.ButtonStyle(color="#3F6EA8"), on_click=lambda e: page.run_task(save_join_date)),
         ])
         join_date_dialog.actions = [ft.Row(
             controls=buttons, alignment=ft.MainAxisAlignment.END, spacing=8,
@@ -1674,7 +1696,7 @@ async def main(page: ft.Page):
 
     def show_backup_message(title, message):
         page.show_dialog(ft.AlertDialog(
-            title=ft.Text(title, size=16, weight="bold", color="#1E3A8A"),
+            title=ft.Text(title, size=16, weight="w600", color="#1F2937"),
             content=ft.Text(message, size=13),
             actions=[ft.TextButton("확인", on_click=lambda e: page.pop_dialog())],
         ))
@@ -1727,11 +1749,11 @@ async def main(page: ft.Page):
 
     def show_restore_confirm(title, note, new_label, before, data, undo):
         def row(name, old, new, header=False):
-            new_color = "#64748B" if header else ("#D93025" if old != new else "black")
+            new_color = "#6B7280" if header else ("#C2574F" if old != new else "black")
             return ft.Row([
-                ft.Text(name, size=12, color="#64748B", expand=4),
-                ft.Text(old, size=12, expand=5, weight="bold" if header else "normal", color="#64748B" if header else "black"),
-                ft.Text(new, size=12, expand=5, weight="bold" if header or old != new else "normal", color=new_color),
+                ft.Text(name, size=12, color="#6B7280", expand=4),
+                ft.Text(old, size=12, expand=5, weight="w500" if header else "normal", color="#6B7280" if header else "black"),
+                ft.Text(new, size=12, expand=5, weight="w500" if header or old != new else "normal", color=new_color),
             ], spacing=4)
 
         rows = [row("", "지금", new_label, header=True)]
@@ -1743,16 +1765,16 @@ async def main(page: ft.Page):
 
         page.show_dialog(ft.AlertDialog(
             modal=True,
-            title=ft.Text(title, size=16, weight="bold", color="#1E3A8A"),
+            title=ft.Text(title, size=16, weight="w600", color="#1F2937"),
             content=ft.Container(content=ft.Column([
-                ft.Text(note, size=12, color="#64748B"),
+                ft.Text(note, size=12, color="#6B7280"),
                 *rows,
-                ft.Text("지금 앱에 있는 내용은 모두 바뀝니다.", size=12, weight="bold", color="#D93025"),
+                ft.Text("지금 앱에 있는 내용은 모두 바뀝니다.", size=12, weight="w500", color="#C2574F"),
             ], spacing=8, tight=True), width=300),
             scrollable=True,
             actions=[
                 ft.TextButton("취소", on_click=lambda e: page.pop_dialog()),
-                ft.ElevatedButton("되돌리기" if undo else "복원", bgcolor="#D93025", color="white", on_click=confirm),
+                flat_button("되돌리기" if undo else "복원", bgcolor="#C2574F", color="white", on_click=confirm),
             ],
         ))
 
@@ -1789,8 +1811,8 @@ async def main(page: ft.Page):
         show_backup_message(title, message)
 
     def backup_button(label, color, on_click):
-        return ft.ElevatedButton(
-            label, on_click=on_click, bgcolor=color, color="white", expand=1, height=36,
+        return flat_button(
+            label, on_click=on_click, bgcolor=color, color="#1F2937" if color == SOFT_BUTTON else "white", expand=1, height=36,
             style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
         )
 
@@ -1805,7 +1827,7 @@ async def main(page: ft.Page):
         settings_menu_popup_layer.content = make_full_width_sheet(
             ft.Column([
                 *settings_menu_state["build"](),
-                ft.ElevatedButton("닫기", bgcolor="#64748B", color="white", on_click=close_settings_menu_popup),
+                flat_button("닫기", bgcolor="#EEF1F5", color="#1F2937", on_click=close_settings_menu_popup),
             ], spacing=10, tight=True, horizontal_alignment="stretch"),
             top=45,
         )
@@ -1819,16 +1841,16 @@ async def main(page: ft.Page):
     def build_annual_leave_menu():
         value = join_date_state["value"]
         controls = [
-            ft.Text("📅 연차계산", size=16, weight="bold", color="#1E3A8A"),
+            ft.Text("연차계산", size=16, weight="w600", color="#1F2937"),
             ft.Row([
-                ft.Text(f"입사일: {value.replace('-', '.') if value else '미설정'}", size=15, weight="bold", expand=True),
-                ft.ElevatedButton(
+                ft.Text(f"입사일: {value.replace('-', '.') if value else '미설정'}", size=15, weight="w500", expand=True),
+                flat_button(
                     "수정" if value else "입력", on_click=open_join_date_dialog,
-                    bgcolor="#2563EB", color="white", width=72, height=36,
+                    bgcolor="#3F6EA8", color="white", width=72, height=36,
                     style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=5), padding=0),
                 ),
             ], vertical_alignment="center", spacing=8),
-            ft.Text("입사일 기준 자동 계산 · 미설정 시 기본 15일", size=11, color="#64748B"),
+            ft.Text("입사일 기준 자동 계산 · 미설정 시 기본 15일", size=11, color="#6B7280"),
         ]
         if join_date_message.value:
             controls.append(join_date_message)
@@ -1840,16 +1862,16 @@ async def main(page: ft.Page):
 
     def build_backup_menu():
         controls = [
-            ft.Text("💾 백업 복원", size=16, weight="bold", color="#1E3A8A"),
-            ft.Text("근무·메모·일정·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#64748B"),
+            ft.Text("백업 복원", size=16, weight="w600", color="#1F2937"),
+            ft.Text("근무·메모·일정·패턴·노선·연락처·알람 설정을 파일 하나로 저장합니다.", size=11, color="#6B7280"),
             ft.Row([
-                backup_button("백업하기", "#2563EB", lambda e: page.run_task(save_backup_file)),
-                backup_button("복원하기", "#374151", lambda e: page.run_task(pick_backup_file)),
+                backup_button("백업하기", "#3F6EA8", lambda e: page.run_task(save_backup_file)),
+                backup_button("복원하기", SOFT_BUTTON, lambda e: page.run_task(pick_backup_file)),
             ], spacing=8),
         ]
         if restore_undo_state["value"]:
             controls.append(ft.TextButton(
-                "마지막 복원·초기화 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#D93025"),
+                "마지막 복원·초기화 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#C2574F"),
             ))
         return controls
 
@@ -1933,41 +1955,41 @@ async def main(page: ft.Page):
         show_device_events()
 
     def build_device_calendar_menu():
-        state, gray = device_calendar_state, "#64748B"
-        controls = [ft.Text("📆 구글 일정", size=16, weight="bold", color="#1E3A8A")]
+        state, gray = device_calendar_state, "#6B7280"
+        controls = [ft.Text("구글 일정", size=16, weight="w600", color="#1F2937")]
         if alarm_service is None:
             return controls + [ft.Text("안드로이드 앱에서만 사용할 수 있습니다.", size=13, color=gray)]
         if state["granted"] is False:
             return controls + [
-                ft.Text("캘린더 권한이 꺼져 있어 구글 일정을 볼 수 없습니다.", size=13, color="#D93025"),
+                ft.Text("캘린더 권한이 꺼져 있어 구글 일정을 볼 수 없습니다.", size=13, color="#C2574F"),
                 ft.Text("권한 창이 나오지 않으면 앱 정보를 열어 권한 → 캘린더 → 허용을 눌러 주세요.", size=12, color=gray),
                 ft.Row([
-                    backup_button("권한 허용", "#2563EB", lambda e: page.run_task(enable_device_calendar)),
-                    backup_button("앱 정보 열기", "#374151", lambda e: page.run_task(alarm_service.open_app_settings)),
+                    backup_button("권한 허용", "#3F6EA8", lambda e: page.run_task(enable_device_calendar)),
+                    backup_button("앱 정보 열기", SOFT_BUTTON, lambda e: page.run_task(alarm_service.open_app_settings)),
                 ], spacing=8),
             ]
         if not device_calendar_settings["enabled"]:
             return controls + [
-                ft.Text("휴대폰에 있는 구글 일정을 버스캘린더에 함께 보여줍니다.", size=13, color="black"),
+                ft.Text("휴대폰에 있는 구글 일정을 버스캘린더에 함께 보여줍니다.", size=13, color="#1F2937"),
                 ft.Text("보기만 하며 구글 일정을 바꾸지 않습니다. 읽은 일정은 이 휴대폰 밖으로 보내지 않습니다.", size=11, color=gray),
-                ft.Row([backup_button("사용하기", "#2563EB", lambda e: page.run_task(enable_device_calendar))]),
+                ft.Row([backup_button("사용하기", "#3F6EA8", lambda e: page.run_task(enable_device_calendar))]),
             ]
         rows = [
             ft.Container(
                 content=ft.Row([
                     ft.Column([
-                        ft.Text(item["name"], size=14, weight="bold", color="black",
+                        ft.Text(item["name"], size=14, weight="w500", color="#1F2937",
                                 no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
                         ft.Text(item["account"], size=11, color=gray, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
                     ], spacing=0, tight=True, expand=True),
                     ft.Switch(
                         value=is_selected(item, device_calendar_settings["choices"]),
-                        active_color="#15803D",
+                        active_color="#4F7F5C",
                         on_change=lambda e, key=item["id"]: page.run_task(toggle_device_calendar, key, e.control.value),
                     ),
                 ], spacing=8, vertical_alignment="center"),
-                padding=ft.Padding.symmetric(horizontal=10, vertical=2), border_radius=8, bgcolor="#F8FAFC",
-                border=ft.Border.all(1, "#E2E8F0"),
+                padding=ft.Padding.symmetric(horizontal=10, vertical=2), border_radius=8, bgcolor="#F8F9FB",
+                border=ft.Border.all(1, "#E9ECF1"),
             ) for item in state["calendars"]
         ]
         if rows:
@@ -1977,14 +1999,14 @@ async def main(page: ft.Page):
                 **({"scroll": ft.ScrollMode.AUTO, "height": 320} if len(rows) > 5 else {}),
             ))
         if state["message"]:
-            controls.append(ft.Text(state["message"], size=12, color="#D93025"))
+            controls.append(ft.Text(state["message"], size=12, color="#C2574F"))
         elif state["granted"] and not any(item["google"] for item in state["calendars"]):
             controls.append(ft.Text(
                 "휴대폰에서 구글 캘린더를 찾지 못했습니다. 휴대폰 설정의 구글 계정에서 캘린더 동기화를 켠 뒤 다시 읽어 주세요.",
-                size=12, color="#D93025"))
+                size=12, color="#C2574F"))
         controls.append(ft.Row([
-            backup_button("다시 읽기", "#2563EB", lambda e: page.run_task(load_device_calendar)),
-            backup_button("사용 안 함", "#374151", lambda e: page.run_task(disable_device_calendar)),
+            backup_button("다시 읽기", "#3F6EA8", lambda e: page.run_task(load_device_calendar)),
+            backup_button("사용 안 함", SOFT_BUTTON, lambda e: page.run_task(disable_device_calendar)),
         ], spacing=8))
         return controls
 
@@ -2145,10 +2167,10 @@ async def main(page: ft.Page):
         open_settings_menu_popup(build_work_export_menu)
 
     def build_work_export_menu():
-        state, gray = work_export_state, "#64748B"
+        state, gray = work_export_state, "#6B7280"
         def run(action):
             return lambda e: page.run_task(action)
-        controls = [ft.Text("📤 근무 내보내기", size=16, weight="bold", color="#1E3A8A")]
+        controls = [ft.Text("근무 내보내기", size=16, weight="w600", color="#1F2937")]
         if alarm_service is None:
             return controls + [ft.Text("안드로이드 앱에서만 사용할 수 있습니다.", size=13, color=gray)]
         first, last = export_window(datetime.now(KST).date())
@@ -2156,24 +2178,24 @@ async def main(page: ft.Page):
         account = (state["calendar"] or {}).get("account", "")
         if state["view"] == "confirm":
             return controls + [
-                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에 근무 {state['count']}건을 넣을까요?", size=14, weight="bold", color="black"),
-                ft.Text(f"계정: {account}\n기간: {period}", size=12, color="#374151"),
+                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에 근무 {state['count']}건을 넣을까요?", size=14, weight="w500", color="#1F2937"),
+                ft.Text(f"계정: {account}\n기간: {period}", size=12, color="#3E4957"),
                 ft.Text("근무·첫탕·차고지·노선만 넣고 메모와 개인 일정은 넣지 않습니다. 이후 근무를 바꾸면 자동으로 반영됩니다.", size=11, color=gray),
                 ft.Row([
-                    backup_button("내보내기", "#2563EB", run(start_work_export)),
-                    backup_button("취소", "#374151", lambda e: show_work_export("", False, "")),
+                    backup_button("내보내기", "#3F6EA8", run(start_work_export)),
+                    backup_button("취소", SOFT_BUTTON, lambda e: show_work_export("", False, "")),
                 ], spacing=8),
             ]
         if state["view"] == "delete":
             return controls + [
-                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에서 앱이 넣은 근무를 모두 지울까요?", size=14, weight="bold", color="#D93025"),
+                ft.Text(f"구글 '{CALENDAR_NAME}' 캘린더에서 앱이 넣은 근무를 모두 지울까요?", size=14, weight="w500", color="#C2574F"),
                 ft.Text("버스캘린더의 근무는 그대로 있습니다. 내보내기도 함께 꺼집니다.", size=12, color=gray),
                 ft.Row([
-                    backup_button("모두 지우기", "#D93025", run(delete_exported_work)),
-                    backup_button("취소", "#374151", lambda e: show_work_export(view="")),
+                    backup_button("모두 지우기", "#C2574F", run(delete_exported_work)),
+                    backup_button("취소", SOFT_BUTTON, lambda e: show_work_export(view="")),
                 ], spacing=8),
             ]
-        message = ([ft.Text(state["message"], size=12, color="#D93025" if state["error"] else "#137333")]
+        message = ([ft.Text(state["message"], size=12, color="#C2574F" if state["error"] else "#4F7F5C")]
                    if state["message"] else [])
         guide = []
         if state["error"] and "찾지 못했습니다" in state["message"]:
@@ -2181,40 +2203,41 @@ async def main(page: ft.Page):
                 "1. PC나 휴대폰 인터넷에서 calendar.google.com을 PC 화면으로 엽니다.\n"
                 "2. 왼쪽 '다른 캘린더' 옆 + → 새 캘린더 만들기를 누릅니다.\n"
                 f"3. 이름을 {CALENDAR_NAME}(띄어쓰기 없이)로 만듭니다.\n"
-                "4. 이미 만들었다면 휴대폰 설정 → 계정 관리 → 구글 계정 → 계정 동기화 → 지금 동기화를 누른 뒤 다시 눌러 주세요.", size=12, color="#374151")]
+                "4. 이미 만들었다면 휴대폰 설정 → 계정 관리 → 구글 계정 → 계정 동기화 → 지금 동기화를 누른 뒤 다시 눌러 주세요.", size=12, color="#3E4957")]
         if not work_export_settings["enabled"]:
             return controls + [
-                ft.Text(f"근무와 첫탕 시간을 구글 '{CALENDAR_NAME}' 캘린더에 자동으로 넣습니다.", size=13, color="black"),
+                ft.Text(f"근무와 첫탕 시간을 구글 '{CALENDAR_NAME}' 캘린더에 자동으로 넣습니다.", size=13, color="#1F2937"),
                 ft.Text("다른 구글 일정은 건드리지 않습니다. 근무 수정은 버스캘린더에서만 하세요.", size=11, color=gray),
                 *message, *guide,
-                ft.Row([backup_button("시작하기", "#2563EB", run(prepare_work_export))]),
+                ft.Row([backup_button("시작하기", "#3F6EA8", run(prepare_work_export))]),
             ]
         if state["synced_at"]:
             controls.append(ft.Text(
-                f"근무 {state['count']}건 · 마지막 반영 {state['synced_at']}", size=13, weight="bold", color="black"))
-        controls.append(ft.Text(f"{f'계정: {account}' if account else ''}\n기간: {period}".strip(), size=12, color="#374151"))
+                f"근무 {state['count']}건 · 마지막 반영 {state['synced_at']}", size=13, weight="w500", color="#1F2937"))
+        controls.append(ft.Text(f"{f'계정: {account}' if account else ''}\n기간: {period}".strip(), size=12, color="#3E4957"))
         if state["waiting"] and not state["error"]:
             controls.append(ft.Text(
-                f"{state['waiting']}건은 구글로 올라가는 중입니다. 인터넷에 연결되어 있으면 곧 올라갑니다.", size=12, color="#B45309"))
+                f"{state['waiting']}건은 구글로 올라가는 중입니다. 인터넷에 연결되어 있으면 곧 올라갑니다.", size=12, color="#A17436"))
         return controls + message + guide + [
             ft.Row([
-                backup_button("지금 반영", "#2563EB", run(prepare_work_export)),
-                backup_button("내보내기 끄기", "#374151", run(stop_work_export)),
+                backup_button("지금 반영", "#3F6EA8", run(prepare_work_export)),
+                backup_button("내보내기 끄기", SOFT_BUTTON, run(stop_work_export)),
             ], spacing=8),
             ft.TextButton("구글에서 근무 모두 지우기", on_click=lambda e: show_work_export(view="delete"),
-                          style=ft.ButtonStyle(color="#D93025")),
+                          style=ft.ButtonStyle(color="#C2574F")),
         ]
 
-    def settings_menu_row(title, on_click, summary=None):
+    def settings_menu_row(icon, title, on_click, summary=None):
         """설정 메뉴 한 줄. 모든 메뉴가 같은 모양을 쓴다."""
         return ft.Container(
             content=ft.Row([
-                ft.Text(title, size=14, weight="bold", color="#1E3A8A", expand=True),
+                ft.Icon(icon, size=20, color="#6B7280"),
+                ft.Text(title, size=14, color="#1F2937", expand=True),
                 *([summary] if summary else []),
-                ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B"),
-            ], spacing=8, vertical_alignment="center"),
-            padding=14, bgcolor="#F8FAFC", border_radius=8,
-            border=ft.Border.all(1, "#E2E8F0"), on_click=on_click,
+                ft.Icon(ft.Icons.CHEVRON_RIGHT, size=18, color="#C3CAD3"),
+            ], spacing=12, vertical_alignment="center"),
+            padding=ft.Padding.symmetric(horizontal=12, vertical=15),
+            border=ft.Border(bottom=ft.BorderSide(1, "#E9ECF1")), on_click=on_click,
         )
 
     def rebuild_settings_view():
@@ -2226,13 +2249,13 @@ async def main(page: ft.Page):
             if item.get("effective_month", ALL_MONTHS) > current_month_key
         ]
         if active_segment:
-            pattern_status_text.value = f"✅ 현재 적용중: {active_segment['name']}"
+            pattern_status_text.value = f"현재 적용중: {active_segment['name']}"
         else:
             pattern_status_text.value = "적용된 반복 근무 패턴이 없습니다."
         if future_segments:
             next_segment = sorted(future_segments, key=lambda item: item["effective_month"])[0]
             pattern_status_text.value += (
-                f"\n📅 {next_segment['effective_month']}월부터: {next_segment['name']}"
+                f"\n{next_segment['effective_month']}월부터: {next_segment['name']}"
             )
         pattern_select_box.content.value, pattern_select_box.content.color = "선택 / 변경", "white"
         settings_zone_container.controls.clear()
@@ -2240,44 +2263,42 @@ async def main(page: ft.Page):
         settings_zone_container.controls.extend([
             ft.Container(
                 content=ft.Column([
-                    ft.Text("⚙️ 설정", size=16, weight="bold", color="#1E3A8A"),
-                    ft.Divider(height=1),
                     ft.Text(
                         APP_NOTICE,
                         size=11,
-                        color="#64748B",
+                        color="#6B7280",
                     ),
-                    ft.Text("근무형태 (반복 근무 패턴)", size=13, weight="bold", color="black"),
+                    ft.Text("근무형태 (반복 근무 패턴)", size=13, weight="w500", color="#1F2937"),
                     pattern_status_text,
                     ft.Row([
-                        ft.Text("패턴 선택:", size=12, color="grey"),
+                        ft.Text("패턴 선택:", size=12, color="#6B7280"),
                         pattern_select_box,
                     ], spacing=10, vertical_alignment="center"),
                 ], spacing=8, tight=True, horizontal_alignment="stretch"),
-                padding=12, bgcolor="#F8FAFC", border_radius=8, border=ft.Border.all(1, "#E2E8F0"),
+                padding=12, bgcolor="#F8F9FB", border_radius=8, border=ft.Border.all(1, "#E9ECF1"),
             ),
             settings_menu_row(
-                ROUTE_MENU_TITLE, show_route_list,
-                ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#64748B"),
+                ft.Icons.DIRECTIONS_BUS_OUTLINED, ROUTE_MENU_TITLE, show_route_list,
+                ft.Text(f"{len(routes_state['routes'])}개 등록", size=12, color="#6B7280"),
             ),
-            settings_menu_row("⏰ 알람 설정", open_alarm_settings_popup, alarm_settings_summary_text),
+            settings_menu_row(ft.Icons.ALARM_OUTLINED, "알람 설정", open_alarm_settings_popup, alarm_settings_summary_text),
             settings_menu_row(
-                "📆 구글 일정", lambda e: open_settings_menu_popup(build_device_calendar_menu),
-                ft.Text(device_calendar_summary(), size=12, color="#64748B"),
+                ft.Icons.EVENT_OUTLINED, "구글 일정", lambda e: open_settings_menu_popup(build_device_calendar_menu),
+                ft.Text(device_calendar_summary(), size=12, color="#6B7280"),
             ),
             settings_menu_row(
-                "📤 근무 내보내기", open_work_export_menu,
-                ft.Text(work_export_summary(), size=12, color="#64748B"),
+                ft.Icons.UPLOAD_OUTLINED, "근무 내보내기", open_work_export_menu,
+                ft.Text(work_export_summary(), size=12, color="#6B7280"),
             ),
-            settings_menu_row("📅 연차계산", open_annual_leave_menu),
-            settings_menu_row("💾 백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
+            settings_menu_row(ft.Icons.BEACH_ACCESS_OUTLINED, "연차계산", open_annual_leave_menu),
+            settings_menu_row(ft.Icons.SAVE_OUTLINED, "백업 복원", lambda e: open_settings_menu_popup(build_backup_menu)),
             # GitHub에는 회사용만 올라가므로 범용에서는 업데이트를 확인하지 않는다.
             *([] if IS_GENERAL else [settings_menu_row(
-                "🔄 업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
+                ft.Icons.SYSTEM_UPDATE_OUTLINED, "업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
             )]),
-            settings_menu_row("🗑️ 근무 초기화", open_reset_popup),
+            settings_menu_row(ft.Icons.DELETE_OUTLINED, "근무 초기화", open_reset_popup),
             ft.Container(
-                content=ft.Text("by wjlee", size=10, color="#94A3B8", text_align="center"),
+                content=ft.Text("by wjlee", size=10, color="#A3ABB7", text_align="center"),
                 alignment=ft.Alignment.CENTER,
                 padding=ft.Padding.only(top=8, bottom=4),
             ),
@@ -2295,11 +2316,11 @@ async def main(page: ft.Page):
         if not (0 <= index < len(target_list)):
             return
         item = target_list[index]
-        edit_name = ft.TextField(
+        edit_name = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
             cursor_width=1, label="이름/직책" if contact_type == "phonebook" else "이름/서비스명",
             value=item.get("name", ""), width=250, height=44, text_size=14, content_padding=10,
         )
-        edit_phone = ft.TextField(
+        edit_phone = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
             cursor_width=1, label="전화번호(숫자만)", value=item.get("phone", "").replace("-", ""),
             width=250, height=44, text_size=14, content_padding=10, keyboard_type=ft.KeyboardType.PHONE,
         )
@@ -2326,14 +2347,14 @@ async def main(page: ft.Page):
             page.pop_dialog()
             rebuild_phonebook_view() if contact_type == "phonebook" else rebuild_emergency_view(setting_column)
 
-        contact_edit_dialog.title = ft.Text("연락처 수정", size=16, weight="bold")
+        contact_edit_dialog.title = ft.Text("연락처 수정", size=16, weight="w600")
         contact_edit_dialog.content = ft.Container(
             content=ft.Column([edit_name, edit_phone], spacing=10, tight=True), width=250,
         )
         contact_edit_dialog.actions = [ft.Row([
-            ft.TextButton("저장", style=ft.ButtonStyle(color="#137333"), on_click=save_contact),
-            ft.TextButton("삭제", style=ft.ButtonStyle(color="#D93025"), on_click=delete_contact),
-            ft.TextButton("취소", style=ft.ButtonStyle(color="#64748B"), on_click=close_dialog),
+            ft.TextButton("저장", style=ft.ButtonStyle(color="#4F7F5C"), on_click=save_contact),
+            ft.TextButton("삭제", style=ft.ButtonStyle(color="#C2574F"), on_click=delete_contact),
+            ft.TextButton("취소", style=ft.ButtonStyle(color="#6B7280"), on_click=close_dialog),
         ], alignment="spaceEvenly", spacing=2)]
         page.show_dialog(contact_edit_dialog)
 
@@ -2386,7 +2407,7 @@ async def main(page: ft.Page):
         for button in nav_buttons:
             selected = button.data == tab_name
             for part in button.content.controls:
-                part.color = "white" if selected else "#475569"
+                part.color = "white" if selected else "#5B6675"
         draw_nav_line()
 
         topbar_back_row.visible = tab_name != "달력"
@@ -2402,11 +2423,11 @@ async def main(page: ft.Page):
             refresh_next_work()  # 설정에서 바꾼 알람 시간을 반영한다.
             header_nav.visible, summary_area.visible, guide_text.visible, calendar_grid.visible, input_zone_container.visible, phonebook_zone_container.visible, setting_column.visible, settings_zone_container.visible, weeks_header.visible = True, False, True, True, False, False, False, False, True
         elif tab_name == "근무현황":
-            topbar_title.value = "📊 근무현황"
+            topbar_title.value = "근무현황"
             header_nav.visible, summary_area.visible, guide_text.visible, calendar_grid.visible, input_zone_container.visible, phonebook_zone_container.visible, setting_column.visible, settings_zone_container.visible, weeks_header.visible = False, True, False, False, True, False, False, False, False
             refresh_input_tab_view()
         elif tab_name == "긴급연락처":
-            topbar_title.value = "📇 연락처"
+            topbar_title.value = "연락처"
             # ⚠️ 긴급연락처/기사연락처 둘 다 True로 동시에 보여주면, 위쪽(긴급연락처) 목록이 길어질수록
             # 아래쪽 기사연락처의 '추가' 버튼이 화면 밖으로 밀려버림 → 여기선 둘 다 일단 꺼두고
             # switch_contacts_subtab()이 마지막 선택값에 따라 둘 중 하나만 켜도록 위임한다.
@@ -2416,7 +2437,7 @@ async def main(page: ft.Page):
             rebuild_phonebook_view()
             switch_contacts_subtab(contacts_subtab_state["value"])
         elif tab_name == "설정":
-            topbar_title.value = "⚙️ 설정"
+            topbar_title.value = "설정"
             header_nav.visible, summary_area.visible, guide_text.visible, calendar_grid.visible, input_zone_container.visible, phonebook_zone_container.visible, setting_column.visible, settings_zone_container.visible, weeks_header.visible = False, False, False, False, False, False, False, True, False
             rebuild_settings_view()
         page.update()
@@ -2433,8 +2454,8 @@ async def main(page: ft.Page):
         phonebook_zone_container.visible = True
         contacts_content_host.content = setting_column if name == "긴급" else phonebook_zone_container
         contacts_content_host.visible = True
-        btn_contacts_emergency.style = ft.ButtonStyle(color="white" if name == "긴급" else "#64748B", bgcolor="#2563EB" if name == "긴급" else "#E2E8F0", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
-        btn_contacts_driver.style = ft.ButtonStyle(color="white" if name == "기사" else "#64748B", bgcolor="#2563EB" if name == "기사" else "#E2E8F0", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
+        btn_contacts_emergency.style = ft.ButtonStyle(color="white" if name == "긴급" else "#6B7280", bgcolor="#3F6EA8" if name == "긴급" else "#E9ECF1", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
+        btn_contacts_driver.style = ft.ButtonStyle(color="white" if name == "기사" else "#6B7280", bgcolor="#3F6EA8" if name == "기사" else "#E9ECF1", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
         page.update()
 
     def update_contacts_swipe(e):
@@ -2456,13 +2477,13 @@ async def main(page: ft.Page):
         elif dx >= 35 and contacts_subtab_state["value"] == "긴급":
             switch_contacts_subtab("기사")
 
-    btn_contacts_emergency = ft.ElevatedButton(
-        content=ft.Container(ft.Text("🚨 긴급연락처", size=13, weight="bold"), alignment=ft.Alignment.CENTER),
+    btn_contacts_emergency = flat_button(
+        content=ft.Container(ft.Text("긴급연락처", size=13, weight="w500"), alignment=ft.Alignment.CENTER),
         expand=1, height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
         on_click=lambda e: switch_contacts_subtab("긴급"),
     )
-    btn_contacts_driver = ft.ElevatedButton(
-        content=ft.Container(ft.Text("🚌 기사연락처", size=13, weight="bold"), alignment=ft.Alignment.CENTER),
+    btn_contacts_driver = flat_button(
+        content=ft.Container(ft.Text("기사연락처", size=13, weight="w500"), alignment=ft.Alignment.CENTER),
         expand=1, height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
         on_click=lambda e: switch_contacts_subtab("기사"),
     )
@@ -2476,7 +2497,7 @@ async def main(page: ft.Page):
     ROUTE_TO_TAB = {"/": "달력", "/home": "달력", "/status": "근무현황", "/emergency": "긴급연락처", "/settings": "설정"}
     suppress_next_pad = {"flag": False}
     home_back_armed = {"value": False}
-    exit_confirm_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    exit_confirm_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
     pending_pop_view = {"view": None}
 
     async def close_exit_confirm(e=None):
@@ -2501,10 +2522,10 @@ async def main(page: ft.Page):
 
     def show_exit_confirm():
         exit_confirm_popup_layer.content = make_full_width_sheet(ft.Column([
-                ft.Text("앱을 종료하시겠습니까?", size=16, weight="bold", color="black"),
+                ft.Text("앱을 종료하시겠습니까?", size=16, weight="w600", color="#1F2937"),
                 ft.Row([
-                    ft.ElevatedButton(content=ft.Container(ft.Text("종료", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#D93025", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_exit_app),
-                    ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_exit_confirm),
+                    flat_button(content=ft.Container(ft.Text("종료", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#C2574F", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_exit_app),
+                    flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_exit_confirm),
                 ], spacing=8),
             ], spacing=14, tight=True, horizontal_alignment="stretch"), bottom=90)  # 엄지손가락이 닿기 편하도록 하단 근처에 배치
         exit_confirm_popup_layer.visible = True
@@ -2544,20 +2565,20 @@ async def main(page: ft.Page):
             change_tab(ROUTE_TO_TAB.get(route, "달력"))
 
     # 달력 날짜 클릭 시 튀어나오는 첫탕 근무등록 팝업창 세팅들
-    popup_date_title = ft.Text("", size=16, weight="bold", color="black", text_align="center")
+    popup_date_title = ft.Text("", size=16, weight="w600", color="#1F2937", text_align="center")
     date_route_state = {
         "route_id": "", "route_number": "", "override": False,
         "service_type": "", "departure": "",
     }
-    date_route_text = ft.Text("노선 미지정", size=13, weight="bold", color="#1E3A8A")
+    date_route_text = ft.Text("노선 미지정", size=13, weight="w500", color="#1F2937")
     date_route_change_button = ft.TextButton(
-        content=ft.Text("노선 변경", size=12, weight="bold", no_wrap=True),
+        content=ft.Text("노선 변경", size=12, weight="w500", no_wrap=True),
         height=26,
         style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=5)),
         on_click=lambda e: open_date_route_picker(e),
     )
     date_route_compact_button = ft.TextButton(
-        content=ft.Text("노선 변경", size=12, weight="bold", no_wrap=True),
+        content=ft.Text("노선 변경", size=12, weight="w500", no_wrap=True),
         height=26,
         style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=5)),
         on_click=lambda e: open_date_route_picker(e),
@@ -2569,7 +2590,7 @@ async def main(page: ft.Page):
         height=28,
     )
     date_first_trip_text = ft.Text(
-        "첫탕 시간이 설정되지 않았습니다.", size=12, color="#D93025", expand=True
+        "첫탕 시간이 설정되지 않았습니다.", size=12, color="#C2574F", expand=True
     )
     date_first_trip_row = ft.Row(
         [date_first_trip_text, date_route_compact_button],
@@ -2648,29 +2669,29 @@ async def main(page: ft.Page):
             date_route_state["departure"] = automatic_departure
             departure_summary = f" / 출발: {automatic_departure}" if automatic_departure else ""
             date_first_trip_text.value = f"자동 첫탕: {automatic}{departure_summary}"
-            date_first_trip_text.color = "#137333"
+            date_first_trip_text.color = "#4F7F5C"
         elif date_route_state["override"]:
             # 시/분을 따로 선택하므로 한쪽만 선택된 동안에도 먼저 선택한 값을 유지한다.
             hour, minute = selected_time_state["hour"], selected_time_state["minute"]
             if hour is not None and minute is not None:
                 value = f"{hour:02d}:{minute:02d}"
                 date_first_trip_text.value = f"첫탕: {value} (직접 입력)" if IS_GENERAL else f"이 날짜만 직접 수정: {value}"
-                date_first_trip_text.color = "#B45309"
+                date_first_trip_text.color = "#A17436"
             else:
                 date_first_trip_text.value = "첫탕 시간이 설정되지 않았습니다."
-                date_first_trip_text.color = "#D93025"
+                date_first_trip_text.color = "#C2574F"
         elif status not in ("오전", "오후"):
             set_time_controls("")
             date_first_trip_text.value = (
                 "첫탕 시간은 아래에서 직접 넣을 수 있습니다." if IS_GENERAL and status != "휴무"
                 else "오전·오후 근무일 때 노선표가 자동 적용됩니다." if not IS_GENERAL else "휴무일은 첫탕 시간이 없습니다."
             )
-            date_first_trip_text.color = "#64748B"
+            date_first_trip_text.color = "#6B7280"
         else:
             set_time_controls("")
             date_route_state["departure"] = ""
             date_first_trip_text.value = "첫탕 시간이 설정되지 않았습니다."
-            date_first_trip_text.color = "#D93025"
+            date_first_trip_text.color = "#C2574F"
 
     def select_date_route(route_id, continue_to_order=False):
         pending_status_state["edited"] = True
@@ -2696,15 +2717,15 @@ async def main(page: ft.Page):
             route_settings_popup_layer.content = make_full_width_sheet(
                 ft.Column(
                     [
-                        ft.Text("노선 안내", size=16, weight="bold", color="#1E3A8A"),
+                        ft.Text("노선 안내", size=16, weight="w600", color="#1F2937"),
                         ft.Text(
                             "추가된 노선이 없습니다. 설정에서 노선을 추가해 주세요.",
                             size=13,
-                            color="#D93025",
+                            color="#C2574F",
                         ),
-                        ft.ElevatedButton(
+                        flat_button(
                             "확인",
-                            bgcolor="#2563EB",
+                            bgcolor="#3F6EA8",
                             color="white",
                             on_click=close_route_popup,
                         ),
@@ -2723,26 +2744,26 @@ async def main(page: ft.Page):
             route_settings_popup_layer.content = make_full_width_sheet(
                 ft.Column(
                     [
-                        ft.Text("노선 안내", size=16, weight="bold", color="#1E3A8A"),
+                        ft.Text("노선 안내", size=16, weight="w600", color="#1F2937"),
                         ft.Text(
                             "현재 1개의 노선만 추가돼 있습니다. 노선을 추가하시겠습니까?",
                             size=13,
-                            color="black",
+                            color="#1F2937",
                         ),
                         ft.Row(
                             [
-                                ft.ElevatedButton(
+                                flat_button(
                                     "추가",
                                     expand=1,
-                                    bgcolor="#2563EB",
+                                    bgcolor="#3F6EA8",
                                     color="white",
                                     on_click=open_company_route_add,
                                 ),
-                                ft.ElevatedButton(
+                                flat_button(
                                     "취소",
                                     expand=1,
-                                    bgcolor="#64748B",
-                                    color="white",
+                                    bgcolor=SOFT_BUTTON,
+                                    color="#1F2937",
                                     on_click=close_route_popup,
                                 ),
                             ],
@@ -2760,18 +2781,18 @@ async def main(page: ft.Page):
             return
 
         buttons = [ft.Container(content=ft.Row([
-            ft.Text(f"{route['route_number']}번", size=15, weight="bold"),
-            ft.Text("기본" if route["id"] == routes_state["default_route_id"] else "", size=11, color="#2563EB"),
-        ], alignment="spaceBetween"), padding=12, bgcolor="#F1F5F9", border_radius=6, on_click=lambda e, rid=route["id"], next_order=continue_to_order: select_date_route(rid, next_order)) for route in routes_state["routes"]]
+            ft.Text(f"{route['route_number']}번", size=15, weight="w500"),
+            ft.Text("기본" if route["id"] == routes_state["default_route_id"] else "", size=11, color="#3F6EA8"),
+        ], alignment="spaceBetween"), padding=12, bgcolor="#F3F5F8", border_radius=6, on_click=lambda e, rid=route["id"], next_order=continue_to_order: select_date_route(rid, next_order)) for route in routes_state["routes"]]
         route_settings_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text("날짜 노선 선택", size=16, weight="bold", color="#1E3A8A"),
+            ft.Text("날짜 노선 선택", size=16, weight="w600", color="#1F2937"),
             ft.Column(buttons, spacing=6, scroll=ft.ScrollMode.AUTO, height=300),
             ft.TextButton("노선 설정으로 이동", on_click=lambda e: show_route_list()),
-            ft.ElevatedButton("취소", bgcolor="#64748B", color="white", on_click=close_route_popup),
+            flat_button("취소", bgcolor="#EEF1F5", color="#1F2937", on_click=close_route_popup),
         ], spacing=8, tight=True, horizontal_alignment="stretch"))
         route_settings_popup_layer.visible = True
         page.update()
-    memo_field = ft.TextField(
+    memo_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         cursor_width=1,
         expand=True,
         hint_text="메모 (선택 입력)",
@@ -2793,7 +2814,7 @@ async def main(page: ft.Page):
         "relative_120": "첫탕 2시간 전",
         "direct": "알람 시간 직접 입력",
     }
-    alarm_validation_text = ft.Text("", size=11, color="#D93025")
+    alarm_validation_text = ft.Text("", size=11, color="#C2574F")
 
     def parse_direct_alarm_time(value):
         candidate = (value or "").strip()
@@ -2857,7 +2878,7 @@ async def main(page: ft.Page):
         date_alarm_dropdown.color = "#9CA3AF" if placeholder else "#111827"
         page.update()
 
-    date_alarm_dropdown = ft.Dropdown(
+    date_alarm_dropdown = ft.Dropdown(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         value="default", text="터치하여 알람 설정", expand=True, height=36, text_size=12, dense=True,
         color="#9CA3AF",
         content_padding=ft.Padding.symmetric(vertical=4, horizontal=10),
@@ -2872,10 +2893,10 @@ async def main(page: ft.Page):
         ],
         on_select=update_date_alarm_ui,
     )
-    date_alarm_direct_time = ft.TextField(
+    date_alarm_direct_time = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
         hint_text="직접 알람 시간 예: 0530", expand=True, height=36,
         text_size=12, dense=True,
-        hint_style=ft.TextStyle(size=12, color="#94A3B8"),
+        hint_style=ft.TextStyle(size=12, color="#A3ABB7"),
         content_padding=ft.Padding.symmetric(vertical=4, horizontal=10),
         keyboard_type=ft.KeyboardType.NUMBER, visible=False,
         on_change=update_direct_alarm_input,
@@ -2942,34 +2963,34 @@ async def main(page: ft.Page):
                 page.update()
                 return
             title, items = "순번 선택", [(str(i), f"{i}번") for i in range(1, maximum + 1)]
-        num_btns = [ft.Container(content=ft.Text(label, size=14, weight="bold", color="black"), width=52, height=40, alignment=ft.Alignment.CENTER, border_radius=6, bgcolor="#F1F5F9", on_click=lambda e, v=val: apply_value_selection(field, v)) for val, label in items]
-        top_row = [] if field == "mangeun" else [ft.Row([ft.Container(content=ft.Text("선택 안함", size=13, color="grey"), padding=ft.Padding.symmetric(vertical=8, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=lambda e: apply_value_selection(field, ""))], alignment="center")]
+        num_btns = [ft.Container(content=ft.Text(label, size=14, weight="w500", color="#1F2937"), width=52, height=40, alignment=ft.Alignment.CENTER, border_radius=6, bgcolor="#F3F5F8", on_click=lambda e, v=val: apply_value_selection(field, v)) for val, label in items]
+        top_row = [] if field == "mangeun" else [ft.Row([ft.Container(content=ft.Text("선택 안함", size=13, color="#6B7280"), padding=ft.Padding.symmetric(vertical=8, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=lambda e: apply_value_selection(field, ""))], alignment="center")]
         value_picker_popup_layer.content = make_full_width_sheet(ft.Column([
-                ft.Text(title, size=16, weight="bold", color="black"),
+                ft.Text(title, size=16, weight="w600", color="#1F2937"),
                 *top_row,
                 ft.Column([ft.Row(num_btns, wrap=True, spacing=6, run_spacing=6)], scroll=ft.ScrollMode.AUTO, height=220),
                 ft.Divider(height=1),
-                ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_value_picker)], spacing=8),
+                ft.Row([flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_value_picker)], spacing=8),
             ], spacing=10, tight=True))
         value_picker_popup_layer.visible = True
         page.update()
 
-    hour_display_box = ft.Container(content=ft.Text("시간", size=16, color="grey"), width=72, height=32, border=ft.Border.all(1, "#94A3B8"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("hour"))
-    minute_display_box = ft.Container(content=ft.Text("분", size=16, color="grey"), width=72, height=32, border=ft.Border.all(1, "#94A3B8"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("minute"))
-    order_display_box = ft.Container(content=ft.Text("순번", size=14, color="grey"), width=76, height=32, border=ft.Border.all(1, "#94A3B8"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("order"))
+    hour_display_box = ft.Container(content=ft.Text("시간", size=16, color="#6B7280"), width=72, height=32, border=ft.Border.all(1, "#CBD2DB"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("hour"))
+    minute_display_box = ft.Container(content=ft.Text("분", size=16, color="#6B7280"), width=72, height=32, border=ft.Border.all(1, "#CBD2DB"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("minute"))
+    order_display_box = ft.Container(content=ft.Text("순번", size=14, color="#6B7280"), width=76, height=32, border=ft.Border.all(1, "#CBD2DB"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("order"))
 
-    mangeun_display_box = ft.Container(content=ft.Text("22", size=14, weight="bold", color="black"), width=62, height=36, border=ft.Border.all(1, "#94A3B8"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("mangeun"))
+    mangeun_display_box = ft.Container(content=ft.Text("22", size=14, weight="w500", color="#1F2937"), width=62, height=36, border=ft.Border.all(1, "#CBD2DB"), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("mangeun"))
 
     # dial_row는 더 이상 쓰지 않음 (시/분/순번이 popup_card에서 한 줄로 직접 배치됨)
-    popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    value_picker_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    mangeun_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    status_picker_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    driver_list_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    alarm_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    event_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    route_settings_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
-    settings_menu_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    value_picker_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    mangeun_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    status_picker_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    driver_list_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    alarm_settings_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    event_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    route_settings_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
+    settings_menu_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
     # 매월 유동적으로 변하는 자동 만근 일수 계산 로직
     def get_mangeun_target():
         try:
@@ -3027,20 +3048,20 @@ async def main(page: ft.Page):
     def build_driving_summary_zone():
         def phone_action_row(phone):
             if phone == "미입력":
-                return ft.Text("미입력", size=13, color="#1E3A8A", weight="bold")
+                return ft.Text("미입력", size=13, color="#1F2937", weight="w500")
             return ft.Row([
-                ft.GestureDetector(content=ft.Text(phone, size=13, color="#1E3A8A", weight="bold", no_wrap=True), on_tap=lambda e, p=phone: make_call(p)),
-                ft.IconButton(ft.Icons.PHONE, icon_color="green", icon_size=18, width=28, height=28, padding=0, tooltip="전화 걸기", on_click=lambda e, p=phone: make_call(p)),
+                ft.GestureDetector(content=ft.Text(phone, size=13, color="#1F2937", weight="w500", no_wrap=True), on_tap=lambda e, p=phone: make_call(p)),
+                ft.IconButton(ft.Icons.PHONE, icon_color="#4F7F5C", icon_size=18, width=28, height=28, padding=0, tooltip="전화 걸기", on_click=lambda e, p=phone: make_call(p)),
             ], spacing=4, alignment="start", vertical_alignment="center", tight=True)
 
-        my_card = ft.Container(content=ft.Column([ft.Row([ft.Text("내차 정보", size=11, color="grey", weight="bold"), ft.ElevatedButton(content=ft.Container(ft.Text("입력", size=10, weight="bold", color="white"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("내차"), bgcolor="#2563EB", width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(f"노선: {input_data_state['route']}", size=14, weight="bold", color="black"), ft.Text(f"내차: {input_data_state['bus_no']}", size=14, weight="bold", color="black"), ft.Text(f"교대자: {input_data_state['relief_driver']}", size=14, weight="bold", color="black"), phone_action_row(input_data_state['relief_phone'])], spacing=2, tight=True), bgcolor="#F8FAFC", border=ft.Border.all(1, "#E2E8F0"), border_radius=8, padding=10, expand=1)
-        front_card = ft.Container(content=ft.Column([ft.Row([ft.Text("앞차 정보", size=11, color="grey", weight="bold"), ft.ElevatedButton(content=ft.Container(ft.Text("입력", size=10, weight="bold", color="white"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("앞차"), bgcolor="#1E3A8A", width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['front_bus'], size=14, weight="bold", color="black"), ft.Text(input_data_state['front_driver'], size=14, weight="bold", color="black"), phone_action_row(input_data_state['front_phone'])], spacing=2, tight=True), bgcolor="#F8FAFC", border=ft.Border.all(1, "#E2E8F0"), border_radius=8, padding=10, expand=1)
-        back_card = ft.Container(content=ft.Column([ft.Row([ft.Text("뒷차 정보", size=11, color="grey", weight="bold"), ft.ElevatedButton(content=ft.Container(ft.Text("입력", size=10, weight="bold", color="white"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("뒷차"), bgcolor="#1E3A8A", width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['back_bus'], size=14, weight="bold", color="black"), ft.Text(input_data_state['back_driver'], size=14, weight="bold", color="black"), phone_action_row(input_data_state['back_phone'])], spacing=2, tight=True), bgcolor="#F8FAFC", border=ft.Border.all(1, "#E2E8F0"), border_radius=8, padding=10, expand=1)
+        my_card = ft.Container(content=ft.Column([ft.Row([ft.Text("내차 정보", size=11, color="#6B7280", weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color="#3F6EA8"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("내차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(f"노선: {input_data_state['route']}", size=14, weight="w500", color="#1F2937"), ft.Text(f"내차: {input_data_state['bus_no']}", size=14, weight="w500", color="#1F2937"), ft.Text(f"교대자: {input_data_state['relief_driver']}", size=14, weight="w500", color="#1F2937"), phone_action_row(input_data_state['relief_phone'])], spacing=2, tight=True), bgcolor="#F8F9FB", border=ft.Border.all(1, "#E9ECF1"), border_radius=8, padding=10, expand=1)
+        front_card = ft.Container(content=ft.Column([ft.Row([ft.Text("앞차 정보", size=11, color="#6B7280", weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color="#3F6EA8"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("앞차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['front_bus'], size=14, weight="w500", color="#1F2937"), ft.Text(input_data_state['front_driver'], size=14, weight="w500", color="#1F2937"), phone_action_row(input_data_state['front_phone'])], spacing=2, tight=True), bgcolor="#F8F9FB", border=ft.Border.all(1, "#E9ECF1"), border_radius=8, padding=10, expand=1)
+        back_card = ft.Container(content=ft.Column([ft.Row([ft.Text("뒷차 정보", size=11, color="#6B7280", weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color="#3F6EA8"), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("뒷차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['back_bus'], size=14, weight="w500", color="#1F2937"), ft.Text(input_data_state['back_driver'], size=14, weight="w500", color="#1F2937"), phone_action_row(input_data_state['back_phone'])], spacing=2, tight=True), bgcolor="#F8F9FB", border=ft.Border.all(1, "#E9ECF1"), border_radius=8, padding=10, expand=1)
         selected_name = driving_subtab_state["value"]
-        front_tab = ft.ElevatedButton(content=ft.Text("앞차 정보", size=12, weight="bold"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "앞차" else "#64748B", bgcolor="#2563EB" if selected_name == "앞차" else "#E2E8F0", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("앞차"))
-        back_tab = ft.ElevatedButton(content=ft.Text("뒷차 정보", size=12, weight="bold"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "뒷차" else "#64748B", bgcolor="#2563EB" if selected_name == "뒷차" else "#E2E8F0", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("뒷차"))
+        front_tab = flat_button(content=ft.Text("앞차 정보", size=12, weight="w500"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "앞차" else "#6B7280", bgcolor="#3F6EA8" if selected_name == "앞차" else "#E9ECF1", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("앞차"))
+        back_tab = flat_button(content=ft.Text("뒷차 정보", size=12, weight="w500"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "뒷차" else "#6B7280", bgcolor="#3F6EA8" if selected_name == "뒷차" else "#E9ECF1", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("뒷차"))
         selected_card = front_card if selected_name == "앞차" else back_card
-        return ft.Container(content=ft.Column([ft.Text("🚍 운행 정보 요약", size=14, weight="bold", color="#1E3A8A"), my_card, ft.Row([front_tab, back_tab], spacing=6), selected_card], spacing=8, horizontal_alignment="stretch"), padding=12, border=ft.Border.all(1, "#2563EB"), border_radius=10, margin=ft.Margin.only(top=12, bottom=10))
+        return ft.Container(content=ft.Column([ft.Text("운행 정보", size=14, weight="w500", color="#1F2937"), my_card, ft.Row([front_tab, back_tab], spacing=6), selected_card], spacing=8, horizontal_alignment="stretch"), padding=12, border=ft.Border.all(1, "#E9ECF1"), border_radius=10, margin=ft.Margin.only(top=12, bottom=10))
 
     # 하이픈(-) 자동 정렬 마법의 번호 교정 포맷 함수
     def final_format_phone(raw_value):
@@ -3062,22 +3083,22 @@ async def main(page: ft.Page):
 
         def open_driver_list(e=None):
             names = ["직접입력"] + [p["name"] for p in PHONEBOOK_LIST if p.get("name")]
-            rows = [ft.Container(content=ft.Text(n, size=14, weight="bold", color="black"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=lambda e, v=n: pick_driver(v)) for n in names]
+            rows = [ft.Container(content=ft.Text(n, size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=lambda e, v=n: pick_driver(v)) for n in names]
             # ⚠️ 앞/뒷차 입력창(info_dialog)이 이미 떠 있는 상태에서 이 창을 별도 페이지-레벨 오버레이로 열면
             # 이미 열려있는 AlertDialog 뒤에 가려져서 탭해도 반응이 없어 보임 → 다이얼로그를 하나 더 쌓아서(page.show_dialog)
             # 그 위에 띄우고, 취소/선택 시 page.pop_dialog()로 닫으면 원래 입력창이 그대로 다시 보임
-            driver_list_dialog.title = ft.Text("기사연락처에서 선택", size=15, weight="bold")
+            driver_list_dialog.title = ft.Text("기사연락처에서 선택", size=15, weight="w500")
             driver_list_dialog.content = ft.Container(content=ft.Column(rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(280, len(rows) * 48), horizontal_alignment="stretch"), width=260)
-            driver_list_dialog.actions = [ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: page.pop_dialog())]
+            driver_list_dialog.actions = [flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: page.pop_dialog())]
             page.show_dialog(driver_list_dialog)
 
-        return ft.Container(content=ft.Text("기사연락처에서 선택 (탭)", size=13, color="grey"), width=252, height=44, border=ft.Border.all(1, "#94A3B8"), border_radius=6, padding=ft.Padding.symmetric(vertical=8, horizontal=10), alignment=ft.Alignment.CENTER_LEFT, on_click=open_driver_list)
+        return ft.Container(content=ft.Text("기사연락처에서 선택 (탭)", size=13, color="#6B7280"), width=252, height=44, border=ft.Border.all(1, "#CBD2DB"), border_radius=6, padding=ft.Padding.symmetric(vertical=8, horizontal=10), alignment=ft.Alignment.CENTER_LEFT, on_click=open_driver_list)
 
     def open_info_input_popup(target_type):
         if target_type == "내차":
             has_registered_routes = bool(routes_state["routes"])
             sync_input_route_from_default()
-            tf_route = ft.TextField(
+            tf_route = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
                 cursor_width=1,
                 label="노선번호 (자동)" if has_registered_routes else "노선번호",
                 value=input_data_state["route"].replace("미입력", ""),
@@ -3088,9 +3109,9 @@ async def main(page: ft.Page):
                 content_padding=8,
                 disabled=has_registered_routes,
             )
-            tf_bus_no = ft.TextField(cursor_width=1, label="내차번호", value=input_data_state["bus_no"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8)
-            tf_relief_driver = ft.TextField(cursor_width=1, label="교대자 성함", value=input_data_state["relief_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8)
-            tf_relief_phone = ft.TextField(cursor_width=1, label="교대자 전화번호(숫자만)", value=input_data_state["relief_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
+            tf_bus_no = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="내차번호", value=input_data_state["bus_no"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8)
+            tf_relief_driver = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="교대자 성함", value=input_data_state["relief_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8)
+            tf_relief_phone = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="교대자 전화번호(숫자만)", value=input_data_state["relief_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
             def save_my(e):
                 if has_registered_routes:
                     sync_input_route_from_default()
@@ -3100,35 +3121,35 @@ async def main(page: ft.Page):
                 input_data_state["relief_driver"] = tf_relief_driver.value.strip() if tf_relief_driver.value and tf_relief_driver.value.strip() else "미입력"
                 input_data_state["relief_phone"] = final_format_phone(tf_relief_phone.value) if tf_relief_phone.value else "미입력"
                 page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
-            info_dialog.title = ft.Text("👤 내 차량 설정", size=14, weight="bold")
+            info_dialog.title = ft.Text("내 차량 설정", size=14, weight="w500")
             info_dialog.content = ft.Container(content=ft.Column([tf_route, tf_bus_no, build_driver_picker(tf_relief_driver, tf_relief_phone), tf_relief_driver, tf_relief_phone], spacing=8, tight=True), width=260)
             info_dialog.actions = [ft.Row([
-                ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=13, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_my, expand=1, height=38, bgcolor="#2563EB"),
-                ft.ElevatedButton(content=ft.Container(ft.Text("뒤로가기", size=12, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="grey"),
+                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_my, expand=1, height=38, bgcolor="#3F6EA8"),
+                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color="#1F2937", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="#EEF1F5"),
             ], spacing=8, width=260)]
         elif target_type == "앞차":
-            tf_f_bus, tf_f_driver, tf_f_phone = ft.TextField(cursor_width=1, label="앞차번호", value=input_data_state["front_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(cursor_width=1, label="기사성함", value=input_data_state["front_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(cursor_width=1, label="전화번호(숫자만)", value=input_data_state["front_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
+            tf_f_bus, tf_f_driver, tf_f_phone = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="앞차번호", value=input_data_state["front_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="기사성함", value=input_data_state["front_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="전화번호(숫자만)", value=input_data_state["front_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
             def save_front(e):
                 input_data_state["front_bus"], input_data_state["front_driver"], input_data_state["front_phone"] = f"{tf_f_bus.value}호" if tf_f_bus.value else "미입력", tf_f_driver.value if tf_f_driver.value else "미입력", final_format_phone(tf_f_phone.value) if tf_f_phone.value else "미입력"
                 page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
             # ⌨️ title/content/actions을 AlertDialog 표준 슬롯대로 나눠서 넣음.
             # actions는 Flutter의 진짜 다이얼로그 액션바라서 content가 아무리 커도, 키보드가 떠도 항상 화면에 고정으로 보임.
-            info_dialog.title = ft.Text("◀ 앞차 정보 입력", size=14, weight="bold")
+            info_dialog.title = ft.Text("앞차 정보 입력", size=14, weight="w500")
             info_dialog.content = ft.Container(content=ft.Column([tf_f_bus, build_driver_picker(tf_f_driver, tf_f_phone), tf_f_driver, tf_f_phone], spacing=10, tight=True), width=260)
             info_dialog.actions = [ft.Row([
-                ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=13, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_front, expand=1, height=38, bgcolor="#1E3A8A"),
-                ft.ElevatedButton(content=ft.Container(ft.Text("뒤로가기", size=12, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="grey"),
+                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_front, expand=1, height=38, bgcolor="#3F6EA8"),
+                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color="#1F2937", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="#EEF1F5"),
             ], spacing=8, width=260)]
         elif target_type == "뒷차":
-            tf_b_bus, tf_b_driver, tf_b_phone = ft.TextField(cursor_width=1, label="뒷차번호", value=input_data_state["back_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(cursor_width=1, label="기사성함", value=input_data_state["back_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(cursor_width=1, label="전화번호 (숫자만)", value=input_data_state["back_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
+            tf_b_bus, tf_b_driver, tf_b_phone = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="뒷차번호", value=input_data_state["back_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="기사성함", value=input_data_state["back_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="전화번호 (숫자만)", value=input_data_state["back_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
             def save_back(e):
                 input_data_state["back_bus"], input_data_state["back_driver"], input_data_state["back_phone"] = f"{tf_b_bus.value}호" if tf_b_bus.value else "미입력", tf_b_driver.value if tf_b_driver.value else "미입력", final_format_phone(tf_b_phone.value) if tf_b_phone.value else "미입력"
                 page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
-            info_dialog.title = ft.Text("▶ 뒷차 정보 입력", size=14, weight="bold")
+            info_dialog.title = ft.Text("뒷차 정보 입력", size=14, weight="w500")
             info_dialog.content = ft.Container(content=ft.Column([tf_b_bus, build_driver_picker(tf_b_driver, tf_b_phone), tf_b_driver, tf_b_phone], spacing=10, tight=True), width=260)
             info_dialog.actions = [ft.Row([
-                ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=13, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_back, expand=1, height=38, bgcolor="#1E3A8A"),
-                ft.ElevatedButton(content=ft.Container(ft.Text("뒤로가기", size=12, weight="bold", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="grey"),
+                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_back, expand=1, height=38, bgcolor="#3F6EA8"),
+                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color="#1F2937", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor="#EEF1F5"),
             ], spacing=8, width=260)]
         page.show_dialog(info_dialog)
 
@@ -3206,11 +3227,10 @@ async def main(page: ft.Page):
             get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES,
             settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
         )
-        next_work_text.value = f"🚌 {line}" if line else "💡 날짜를 터치하여 근무를 입력 또는 수정하세요."
+        next_work_text.value = f"다음 근무  {line}" if line else "날짜를 눌러 근무를 입력하세요"
         next_work_text.size = fit_text_size(
-            next_work_text.value, (page.width or 400) - 24, 14 if line else 12, 10, bold=bool(line))
-        next_work_text.weight = "bold" if line else "normal"
-        next_work_text.color = "#1E3A8A" if line else "#475569"
+            next_work_text.value, (page.width or 400) - 24, 12, 10)
+        next_work_text.color = "#5B6675"
 
     def rebuild_interface():
         nonlocal USER_SCHEDULES, MANGEUN_TARGETS
@@ -3250,7 +3270,7 @@ async def main(page: ft.Page):
 
         calendar_grid.controls.clear()
         cal = calendar.Calendar(firstweekday=6)
-        weeks = cal.monthdayscalendar(current['year'], current['month'])
+        weeks = cal.monthdatescalendar(current['year'], current['month'])
         # 📐 화면 높이에 맞춰 날짜칸 크기 자동 계산 (기기/글자크기 상관없이 화면에 맞게 조정)
         # ⚠️ 모바일 크롬은 주소창이 접히고 펴지는 순간 page.height가 비정상적으로 작은 값(예: 100~200)을
         # 순간적으로 보고할 때가 있음 → 이 이상값을 걸러내고 마지막 정상값을 재사용
@@ -3273,155 +3293,163 @@ async def main(page: ft.Page):
         plain_line_height = (cell_h - 19 - 3 - 3 - 4) / 4
         for week in weeks:
             week_events = {
-                day: entries_on(date(current['year'], current['month'], day))
-                for day in week if day
+                cell_date: entries_on(cell_date) for cell_date in week
             }
             # 일정이 있는 주는 모든 칸의 맨 아래에 일정 한 줄을 비워 근무 글자 높이를 맞춘다.
             event_space = CALENDAR_EVENT_LINE_HEIGHT if any(week_events.values()) else 0
             body_line_height = min(plain_line_height, (cell_h - 19 - event_space) / 4)
             week_row = ft.Row(alignment="spaceAround", spacing=0)
-            for day in week:
-                if day == 0: week_row.controls.append(ft.Container(expand=1, height=cell_h, bgcolor="#FFFFFF", border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR)))
-                else:
-                    weekday = datetime(current['year'], current['month'], day).weekday()
-                    date_key = f"{current['year']}-{current['month']:02d}-{day:02d}"
-                    day_info = get_effective_day_info(date_key)
-                    status, start_time, order_no = day_info.get("status", ""), day_info.get("start_time", ""), day_info.get("order_no", "")
-                    route_number = day_info.get("route_number", "")
-                    bg_color = "#F7F7F7"
-                    text_color = status_color(status) if status else "#000000"
-                    route_id = day_info.get("route_id", "")
-                    historical_deleted_route = (
-                        date_key < datetime.now(KST).strftime("%Y-%m-%d")
-                        and bool(route_id)
-                        and find_route(routes_state, route_id) is None
+            for cell_date in week:
+                # 앞뒤 달 날짜도 근무까지 보여주되 연하게 하고, 이번 달 집계에는 넣지 않는다.
+                day = cell_date.day
+                weekday = cell_date.weekday()
+                date_key = cell_date.isoformat()
+                day_info = get_effective_day_info(date_key)
+                status, start_time, order_no = day_info.get("status", ""), day_info.get("start_time", ""), day_info.get("order_no", "")
+                route_number = day_info.get("route_number", "")
+                bg_color = "#F7F7F7"
+                text_color = status_color(status) if status else "#000000"
+                route_id = day_info.get("route_id", "")
+                historical_deleted_route = (
+                    date_key < datetime.now(KST).strftime("%Y-%m-%d")
+                    and bool(route_id)
+                    and find_route(routes_state, route_id) is None
+                )
+                show_route_number = len(routes_state["routes"]) > 1 or historical_deleted_route
+                status_order = str(order_no) if status in ("오전", "오후", "전일", "근무") and order_no else ""
+                # 첫탕 시간을 가장 크게, 근무를 그다음으로 쓴다. 글자 하단이 잘리지 않도록
+                # 줄 높이를 글자의 1.5배로 두고, 칸이 낮거나 좁으면 그만큼 줄인다.
+                cell_text_width = max(1, ((page.width or 400) - 8) / 7 - 5)
+                line_text_limit = body_line_height / 1.5
+                calendar_time_size = fit_text_size(
+                    start_time, cell_text_width, min(14, line_text_limit), 8, bold=True)
+                calendar_status_size = fit_text_size(
+                    status, cell_text_width - (8 if status_order else 0), min(11.5, line_text_limit), 7, bold=True)
+                calendar_order_size = calendar_status_size * 0.7
+                calendar_route_number = ""
+                if show_route_number and status in ("오전", "오후"):
+                    stored_number = str(route_number or "").strip()
+                    stored_id = day_info.get("route_id", "")
+                    calendar_route = find_route(routes_state, stored_id) or find_route_by_number(routes_state, stored_number)
+                    if calendar_route is None and not stored_id and not stored_number:
+                        calendar_route = default_route(routes_state)
+                    number = str(calendar_route["route_number"] if calendar_route else stored_number).strip()
+                    calendar_route_number = number.removeprefix("급행").strip()
+                route_font_size = calendar_status_size * 0.8
+                status_font_size = calendar_status_size
+                order_font_size = calendar_order_size
+                if calendar_route_number:
+                    # 셀의 여유 폭을 기준으로 상태줄만 함께 축소한다. 시간 크기는 유지한다.
+                    available_width = cell_text_width
+                    estimated_width = (len(calendar_route_number) * route_font_size * 0.75
+                                       + len(status) * status_font_size * 1.15
+                                       + len(status_order) * order_font_size * 0.75 + 2)
+                    fit_ratio = min(1.0, available_width / estimated_width)
+                    route_font_size *= fit_ratio
+                    status_font_size *= fit_ratio
+                    order_font_size *= fit_ratio
+                route_prefix = ([ft.Text(
+                    calendar_route_number, size=route_font_size,
+                    weight="w500", color="#C2574F", no_wrap=True,
+                ), ft.Container(width=1)] if calendar_route_number else [])
+                status_display = ft.Row(route_prefix + [
+                    ft.Text(status, size=status_font_size, weight="w500", color=text_color, no_wrap=True),
+                ] + ([ft.Text(status_order, size=order_font_size, weight="normal", color="#6B7280", no_wrap=True)] if status_order else []), alignment="center", vertical_alignment="center", spacing=0, tight=True)
+                if status:
+                    status_display = ft.Container(
+                        content=status_display, bgcolor=ft.Colors.with_opacity(0.10, text_color), border_radius=4,
+                        height=calendar_status_size * 1.5, alignment=ft.Alignment.CENTER,
+                        margin=ft.Margin.symmetric(horizontal=2),
                     )
-                    show_route_number = len(routes_state["routes"]) > 1 or historical_deleted_route
-                    status_order = str(order_no) if status in ("오전", "오후", "전일", "근무") and order_no else ""
-                    # 첫탕 시간을 가장 크게, 근무를 그다음으로 쓴다. 글자 하단이 잘리지 않도록
-                    # 줄 높이를 글자의 1.5배로 두고, 칸이 낮거나 좁으면 그만큼 줄인다.
-                    cell_text_width = max(1, ((page.width or 400) - 8) / 7 - 5)
-                    line_text_limit = body_line_height / 1.5
-                    calendar_time_size = fit_text_size(
-                        start_time, cell_text_width, min(15, line_text_limit), 8, bold=True)
-                    calendar_status_size = fit_text_size(
-                        status, cell_text_width - (8 if status_order else 0), min(13, line_text_limit), 7, bold=True)
-                    calendar_order_size = calendar_status_size * 0.7
-                    calendar_route_number = ""
-                    if show_route_number and status in ("오전", "오후"):
-                        stored_number = str(route_number or "").strip()
-                        stored_id = day_info.get("route_id", "")
-                        calendar_route = find_route(routes_state, stored_id) or find_route_by_number(routes_state, stored_number)
-                        if calendar_route is None and not stored_id and not stored_number:
-                            calendar_route = default_route(routes_state)
-                        number = str(calendar_route["route_number"] if calendar_route else stored_number).strip()
-                        calendar_route_number = number.removeprefix("급행").strip()
-                    route_font_size = calendar_status_size * 0.8
-                    status_font_size = calendar_status_size
-                    order_font_size = calendar_order_size
-                    if calendar_route_number:
-                        # 셀의 여유 폭을 기준으로 상태줄만 함께 축소한다. 시간 크기는 유지한다.
-                        available_width = cell_text_width
-                        estimated_width = (len(calendar_route_number) * route_font_size * 0.75
-                                           + len(status) * status_font_size * 1.15
-                                           + len(status_order) * order_font_size * 0.75 + 2)
-                        fit_ratio = min(1.0, available_width / estimated_width)
-                        route_font_size *= fit_ratio
-                        status_font_size *= fit_ratio
-                        order_font_size *= fit_ratio
-                    route_prefix = ([ft.Text(
-                        calendar_route_number, size=route_font_size,
-                        weight="bold", color="#D93025", no_wrap=True,
-                    ), ft.Container(width=1)] if calendar_route_number else [])
-                    status_display = ft.Row(route_prefix + [
-                        ft.Text(status, size=status_font_size, weight="bold", color=text_color, no_wrap=True),
-                    ] + ([ft.Text(status_order, size=order_font_size, weight="normal", color="#64748B", no_wrap=True)] if status_order else []), alignment="center", vertical_alignment="center", spacing=0, tight=True)
-                    time_text = ft.Text(start_time, size=calendar_time_size, weight="bold", color=text_color, no_wrap=True) if start_time and status != "휴무" else None
-                    time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
-                    departure = departure_for(date_key, day_info)
-                    departure_display = ft.Row([ft.Text(
-                        departure, size=fit_text_size(departure, cell_text_width, min(10, line_text_limit), 7), weight="normal", color=text_color,
-                        no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
-                        text_align="center", expand=True,
-                    )], alignment="center", vertical_alignment="center", spacing=0) if departure and time_text else None
-                    holiday_name = get_holiday_name(date_key)
-                    lunar_marker = get_lunar_marker(current['year'], current['month'], day)
-                    day_number_color = "#D93025" if (weekday == 6 or holiday_name) else ("#1A73E8" if weekday == 5 else "#000000")
-                    has_date_alarm = day_info.get("alarm_mode", "") in ("relative", "direct")
-                    memo_text = DATE_MEMOS.get(date_key, "")
-                    memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
-                    # 짧은 메모도 공통 행 높이 안에 받침 여유를 두고 표시한다.
-                    memo_base_size = min(10, body_line_height / 1.6)
-                    memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
-                    memo_control = ft.Text(memo_text, size=memo_size, color="black", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
-                    memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=body_line_height)
-                    is_today = (current['year'] == today_y and current['month'] == today_m and day == today_d)
-                    date_labels = []
-                    if holiday_name:
-                        date_labels.append(ft.Text(holiday_name, size=7, weight="normal", color="white" if is_today else "#D93025", no_wrap=True, overflow=ft.TextOverflow.VISIBLE))
-                    if lunar_marker and not holiday_name:  # 공휴일과 겹치면 공휴일 이름만 표시
-                        date_labels.append(ft.Text(lunar_marker, size=7, color="white" if is_today else "#64748B", no_wrap=True, overflow=ft.TextOverflow.VISIBLE))
-                    # ==========================================================
-                    # [UI 개선]
-                    # 오늘 날짜 강조 방식을
-                    # 파란 테두리 → 숫자 강조 방식으로 변경
-                    # ==========================================================
-                    day_number_display = ft.Text(f"{day}", size=11.5, weight="normal", italic=False, color="white" if is_today else day_number_color, offset=ft.Offset(0, -0.08))
-                    day_number_row = ft.Row(
-                        [day_number_display] +
-                        # 알람 아이콘이 날짜숫자에 바짝 붙어 보이던 것을 살짝 띄우기 위해 spacing을 3→6으로 확대
-                        ([ft.Container(content=ft.Icon(ft.Icons.ALARM, size=10, color="white" if is_today else "#2563EB", tooltip="날짜별 알람 설정됨"), padding=ft.Padding.only(top=2))] if has_date_alarm else []) +
-                        ([ft.Container(content=ft.Column(date_labels, spacing=0, tight=True), padding=ft.Padding.only(top=2))] if date_labels else []),
-                        alignment="start", vertical_alignment="start", spacing=4,
-                    )
-                    # 오늘 날짜 셀만 폭이 좁아져 "오후(6)" 같은 상태문구가 줄바꿈되던 버그 →
-                    # 굵은 파란 테두리(2px)를 없애고 모든 셀과 동일한 얇은 회색 테두리로 통일하면서 함께 해결됨
-                    day_header = ft.Container(content=day_number_row, left=1, right=1, top=1)
-                    day_body = ft.Container(
-                        content=ft.Column([
-                            ft.Container(content=line, expand=1, alignment=ft.Alignment.CENTER)
-                            for line in ([status_display, time_display, departure_display, memo_display]
-                                         if departure_display is not None
-                                         else [status_display, time_display, memo_display, None])
-                        ], horizontal_alignment="stretch", spacing=0),
-                        left=1, right=1, top=19, bottom=event_space,
-                    )
-                    # 개인 일정은 주황 바탕, 구글 일정은 초록 바탕의 작은 글자로 맨 아래에 써서 메모(검정)와 구분한다.
-                    # 아래쪽에 비어 있는 근무 줄만큼 더 보여주고(최대 3개) 나머지는 +개수로 적는다.
-                    filled_lines = ([status, time_text, departure, memo_text] if departure_display is not None
-                                    else [status, time_text, memo_text, ""])
-                    free_lines = 0
-                    while free_lines < 4 and not filled_lines[3 - free_lines]:
-                        free_lines += 1
-                    shown_events, hidden_events = calendar_lines(week_events[day], min(3, 1 + free_lines))
-                    event_lines = []
-                    for index, event in enumerate(shown_events):
-                        title = event["title"]
-                        event_color, event_bgcolor = (("#166534", "#DCFCE7") if event.get("google")
-                                                      else ("#9A3412", "#FFEDD5"))
-                        extra = f"+{hidden_events}" if hidden_events and index == len(shown_events) - 1 else ""
-                        title_width = memo_width - (len(extra) * 5 + 1 if extra else 0)
-                        event_lines.append(ft.Container(
-                            content=ft.Row([
-                                ft.Text(title, size=fit_text_size(title, title_width, 8, 6.5), color=event_color,
-                                        no_wrap=True, max_lines=1, overflow=ft.TextOverflow.CLIP,
-                                        text_align="center", expand=True),
-                                *([ft.Text(extra, size=7, weight="bold", color=event_color, no_wrap=True)] if extra else []),
-                            ], spacing=1, vertical_alignment="center"),
-                            height=CALENDAR_EVENT_LINE_HEIGHT - 1, bgcolor=event_bgcolor, border_radius=2,
-                            padding=ft.Padding.symmetric(horizontal=1), clip_behavior=ft.ClipBehavior.HARD_EDGE,
-                        ))
-                    event_strip = ft.Container(
-                        content=ft.Column(event_lines, spacing=1, tight=True, horizontal_alignment="stretch"),
-                        left=1, right=1, bottom=1,
-                    )
-                    day_box = ft.Container(content=ft.Stack([
-                        ft.Container(bgcolor="#2563EB", height=16, left=0, right=0, top=0) if is_today else ft.Container(),
-                        day_header,
-                        day_body,
-                        *([event_strip] if event_lines else []),
-                    ]), bgcolor="#FFF8D6" if is_today else "#FFFFFF", padding=0, border=ft.Border.all(0.5, CALENDAR_GRID_LINE_COLOR), border_radius=0, height=cell_h, expand=1, on_click=lambda e, dk=date_key: open_input_popup(dk))
-                    week_row.controls.append(day_box)
+                time_text = ft.Text(start_time, size=calendar_time_size, weight="w500", color="#1F2937", no_wrap=True) if start_time and status != "휴무" else None
+                time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
+                departure = departure_for(date_key, day_info)
+                departure_display = ft.Row([ft.Text(
+                    departure, size=fit_text_size(departure, cell_text_width, min(10, line_text_limit), 7), weight="normal", color="#6B7280",
+                    no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
+                    text_align="center", expand=True,
+                )], alignment="center", vertical_alignment="center", spacing=0) if departure and time_text else None
+                holiday_name = (get_holiday_name(date_key) or "").replace("기독탄신일", "성탄절")  # 칸이 좁다
+                lunar_marker = get_lunar_marker(cell_date.year, cell_date.month, day)
+                day_number_color = "#C2574F" if (weekday == 6 or holiday_name) else ("#3F6EA8" if weekday == 5 else "#000000")
+                has_date_alarm = day_info.get("alarm_mode", "") in ("relative", "direct")
+                memo_text = DATE_MEMOS.get(date_key, "")
+                memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
+                # 짧은 메모도 공통 행 높이 안에 받침 여유를 두고 표시한다.
+                memo_base_size = min(10, body_line_height / 1.6)
+                memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
+                memo_control = ft.Text(memo_text, size=memo_size, color="#6B7280", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
+                memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=body_line_height)
+                is_today = cell_date == today.date()
+                date_labels = []
+                if holiday_name:
+                    date_labels.append(ft.Text(holiday_name, size=7, weight="normal", color="#C2574F", no_wrap=True, overflow=ft.TextOverflow.VISIBLE))
+                if lunar_marker and not holiday_name:  # 공휴일과 겹치면 공휴일 이름만 표시
+                    date_labels.append(ft.Text(lunar_marker, size=7, color="#A3ABB7", no_wrap=True, overflow=ft.TextOverflow.VISIBLE))
+                # ==========================================================
+                # [UI 개선]
+                # 오늘 날짜 강조 방식을
+                # 파란 테두리 → 숫자 강조 방식으로 변경
+                # ==========================================================
+                day_number_display = ft.Container(
+                    content=ft.Text(f"{day}", size=11.5, color="white" if is_today else day_number_color),
+                    width=18, height=18, border_radius=9, alignment=ft.Alignment.CENTER,
+                    bgcolor="#3F6EA8" if is_today else None,
+                )
+                day_number_row = ft.Row(
+                    [day_number_display] +
+                    # 알람 아이콘이 날짜숫자에 바짝 붙어 보이던 것을 살짝 띄우기 위해 spacing을 3→6으로 확대
+                    ([ft.Container(content=ft.Icon(ft.Icons.ALARM, size=10, color="#A3ABB7", tooltip="날짜별 알람 설정됨"), padding=ft.Padding.only(top=2))] if has_date_alarm else []) +
+                    ([ft.Container(content=ft.Column(date_labels, spacing=0, tight=True), padding=ft.Padding.only(top=2))] if date_labels else []),
+                    alignment="start", vertical_alignment="start", spacing=2,
+                )
+                # 오늘 날짜 셀만 폭이 좁아져 "오후(6)" 같은 상태문구가 줄바꿈되던 버그 →
+                # 굵은 파란 테두리(2px)를 없애고 모든 셀과 동일한 얇은 회색 테두리로 통일하면서 함께 해결됨
+                day_header = ft.Container(content=day_number_row, left=1, right=1, top=1)
+                day_body = ft.Container(
+                    content=ft.Column([
+                        ft.Container(content=line, expand=1, alignment=ft.Alignment.CENTER)
+                        for line in ([status_display, time_display, departure_display, memo_display]
+                                     if departure_display is not None
+                                     else [status_display, time_display, memo_display, None])
+                    ], horizontal_alignment="stretch", spacing=0),
+                    left=1, right=1, top=19, bottom=event_space,
+                )
+                # 개인 일정은 주황 바탕, 구글 일정은 초록 바탕의 작은 글자로 맨 아래에 써서 메모(검정)와 구분한다.
+                # 아래쪽에 비어 있는 근무 줄만큼 더 보여주고(최대 3개) 나머지는 +개수로 적는다.
+                filled_lines = ([status, time_text, departure, memo_text] if departure_display is not None
+                                else [status, time_text, memo_text, ""])
+                free_lines = 0
+                while free_lines < 4 and not filled_lines[3 - free_lines]:
+                    free_lines += 1
+                shown_events, hidden_events = calendar_lines(week_events[cell_date], min(3, 1 + free_lines))
+                event_lines = []
+                for index, event in enumerate(shown_events):
+                    title = event["title"]
+                    event_color, event_bgcolor = (("#41714F", "#E8F3EB") if event.get("google")
+                                                  else ("#96602F", "#FBF0E2"))
+                    extra = f"+{hidden_events}" if hidden_events and index == len(shown_events) - 1 else ""
+                    title_width = memo_width - (len(extra) * 5 + 1 if extra else 0)
+                    event_lines.append(ft.Container(
+                        content=ft.Row([
+                            ft.Text(title, size=fit_text_size(title, title_width, 8, 6.5), color=event_color,
+                                    no_wrap=True, max_lines=1, overflow=ft.TextOverflow.CLIP,
+                                    text_align="center", expand=True),
+                            *([ft.Text(extra, size=7, weight="w500", color=event_color, no_wrap=True)] if extra else []),
+                        ], spacing=1, vertical_alignment="center"),
+                        height=CALENDAR_EVENT_LINE_HEIGHT - 1, bgcolor=event_bgcolor, border_radius=2,
+                        padding=ft.Padding.symmetric(horizontal=1), clip_behavior=ft.ClipBehavior.HARD_EDGE,
+                    ))
+                event_strip = ft.Container(
+                    content=ft.Column(event_lines, spacing=1, tight=True, horizontal_alignment="stretch"),
+                    left=1, right=1, bottom=1,
+                )
+                day_box = ft.Container(content=ft.Stack([
+                    day_header,
+                    day_body,
+                    *([event_strip] if event_lines else []),
+                ]), bgcolor="#F4F7FB" if is_today else "#FFFFFF", padding=0, border=CALENDAR_CELL_BORDER, border_radius=0, height=cell_h, expand=1, opacity=1 if cell_date.month == current['month'] else 0.38, on_click=lambda e, dk=date_key: open_input_popup(dk))
+                week_row.controls.append(day_box)
             calendar_grid.controls.append(week_row)
         if current_tab == "근무현황": refresh_input_tab_view()
         page.update()
@@ -3431,8 +3459,8 @@ async def main(page: ft.Page):
     STATUS_OPTIONS = ["변경없음", "직접입력", "월차", "연차", "휴무", "오전", "오후", "교육", "휴가", "조퇴", "병가", "대체근무"]
     # edited: 팝업을 연 뒤 근무·노선·시간·순번 중 하나라도 직접 골랐는지 여부
     pending_status_state = {"value": "", "edited": False}
-    current_status_display = ft.Text("미설정", size=16, weight="bold", color="grey")
-    custom_status_field = ft.TextField(cursor_width=1, label="근무 상태 직접입력", height=44, text_size=14)
+    current_status_display = ft.Text("미설정", size=16, weight="w600", color="#6B7280")
+    custom_status_field = ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="근무 상태 직접입력", height=44, text_size=14)
 
     def close_status_picker(e=None):
         status_picker_popup_layer.visible = False
@@ -3457,27 +3485,27 @@ async def main(page: ft.Page):
         rows = []
         for opt in STATUS_OPTIONS:
             if opt == "변경없음":
-                rows.append(ft.Container(content=ft.Text(opt, size=15, color="grey"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=lambda e: close_status_picker()))
+                rows.append(ft.Container(content=ft.Text(opt, size=15, color="#6B7280"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=lambda e: close_status_picker()))
             elif opt == "직접입력":
-                rows.append(ft.Container(content=ft.Text(opt, size=15, weight="bold", color="black"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=show_custom_input))
+                rows.append(ft.Container(content=ft.Text(opt, size=15, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=show_custom_input))
             else:
-                rows.append(ft.Container(content=ft.Text(opt, size=15, weight="bold", color=status_color(opt)), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F1F5F9", on_click=lambda e, v=opt: apply_status_selection(v)))
+                rows.append(ft.Container(content=ft.Text(opt, size=15, weight="w500", color=status_color(opt)), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor="#F3F5F8", on_click=lambda e, v=opt: apply_status_selection(v)))
         status_picker_popup_layer.content = make_full_width_sheet(ft.Column([
-                ft.Text("근무변경", size=16, weight="bold", color="black"),
+                ft.Text("근무변경", size=16, weight="w600", color="#1F2937"),
                 ft.Column(rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(380, len(STATUS_OPTIONS) * 48), horizontal_alignment="stretch"),
                 ft.Divider(height=1),
-                ft.Row([ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_status_picker)], spacing=8),
+                ft.Row([flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_status_picker)], spacing=8),
             ], spacing=10, tight=True, horizontal_alignment="stretch"))
         page.update()
 
     def show_custom_input(e):
         custom_status_field.value = ""
         status_picker_popup_layer.content = make_full_width_sheet(ft.Column([
-                ft.Text("근무 상태 직접입력", size=16, weight="bold", color="black"),
+                ft.Text("근무 상태 직접입력", size=16, weight="w600", color="#1F2937"),
                 custom_status_field,
                 ft.Row([
-                    ft.ElevatedButton(content=ft.Container(ft.Text("확인", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#2563EB", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_custom_status),
-                    ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=show_status_list),
+                    flat_button(content=ft.Container(ft.Text("확인", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#3F6EA8", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=confirm_custom_status),
+                    flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=show_status_list),
                 ], spacing=8),
             ], spacing=12, tight=True, horizontal_alignment="stretch"))
         page.update()
@@ -3621,15 +3649,15 @@ async def main(page: ft.Page):
 
     # 📌 개인 일정 ----------------------------------------------------------
     event_view_state = {"view": "list"}
-    event_summary_text = ft.Text("", size=13, color="#64748B", expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+    event_summary_text = ft.Text("", size=13, color="#6B7280", expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
     event_summary_row = ft.Container(
         content=ft.Row([
-            ft.Text("📌 일정", size=13, weight="bold", color="#B45309"),
+            ft.Text("일정", size=13, weight="w500", color="#A17436"),
             event_summary_text,
-            ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B", size=20),
+            ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#6B7280", size=20),
         ], spacing=8, vertical_alignment="center"),
-        height=36, padding=ft.Padding.symmetric(horizontal=10), bgcolor="#FFFBEB", border_radius=6,
-        border=ft.Border.all(1, "#FDE68A"), on_click=lambda e: open_event_popup(),
+        height=36, padding=ft.Padding.symmetric(horizontal=10), bgcolor="#FBF8F2", border_radius=6,
+        border=ft.Border.all(1, "#EFE7D6"), on_click=lambda e: open_event_popup(),
     )
 
     def selected_events():
@@ -3643,11 +3671,11 @@ async def main(page: ft.Page):
             event_summary_text.color = "black"
         else:
             event_summary_text.value = "눌러서 추가"
-            event_summary_text.color = "#64748B"
+            event_summary_text.color = "#6B7280"
 
     def event_button(label, color, on_click, expand=1):
-        return ft.ElevatedButton(
-            label, bgcolor=color, color="white", expand=expand, height=40, on_click=on_click,
+        return flat_button(
+            label, bgcolor=color, color="#1F2937" if color == SOFT_BUTTON else "white", expand=expand, height=40, on_click=on_click,
             style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
         )
 
@@ -3678,12 +3706,12 @@ async def main(page: ft.Page):
                 # 구글 일정은 보기만 한다. 고치는 것은 구글 캘린더 앱에서 한다.
                 rows.append(ft.Container(
                     content=ft.Row([
-                        ft.Text(event["time"] or "종일", size=14, weight="bold", color="#15803D", width=48),
+                        ft.Text(event["time"] or "종일", size=14, weight="w500", color="#4F7F5C", width=48),
                         ft.Column([
-                            ft.Text(event["title"], size=15, weight="bold", color="black"),
-                            ft.Text(describe_device_event(event), size=11, color="#64748B"),
+                            ft.Text(event["title"], size=15, weight="w500", color="#1F2937"),
+                            ft.Text(describe_device_event(event), size=11, color="#6B7280"),
                         ], spacing=2, tight=True, expand=True),
-                        ft.Text("구글", size=11, weight="bold", color="#15803D"),
+                        ft.Text("구글", size=11, weight="w500", color="#4F7F5C"),
                     ], spacing=8, vertical_alignment="center"),
                     padding=10, border_radius=8, bgcolor="#F0FDF4", border=ft.Border.all(1, "#BBF7D0"),
                 ))
@@ -3691,32 +3719,32 @@ async def main(page: ft.Page):
             detail = describe_event(event)
             rows.append(ft.Container(
                 content=ft.Row([
-                    ft.Text(event["time"] or "종일", size=14, weight="bold", color="#B45309", width=48),
+                    ft.Text(event["time"] or "종일", size=14, weight="w500", color="#A17436", width=48),
                     ft.Column([
-                        ft.Text(event["title"], size=15, weight="bold", color="black"),
-                        *([ft.Text(event["memo"], size=12, color="#374151")] if event["memo"] else []),
-                        *([ft.Text(detail, size=11, color="#64748B")] if detail else []),
+                        ft.Text(event["title"], size=15, weight="w500", color="#1F2937"),
+                        *([ft.Text(event["memo"], size=12, color="#3E4957")] if event["memo"] else []),
+                        *([ft.Text(detail, size=11, color="#6B7280")] if detail else []),
                     ], spacing=2, tight=True, expand=True),
-                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#64748B", size=20),
+                    ft.Icon(ft.Icons.CHEVRON_RIGHT, color="#6B7280", size=20),
                 ], spacing=8, vertical_alignment="center"),
-                padding=10, border_radius=8, bgcolor="#F8FAFC", border=ft.Border.all(1, "#E2E8F0"),
+                padding=10, border_radius=8, bgcolor="#F8F9FB", border=ft.Border.all(1, "#E9ECF1"),
                 on_click=lambda e, item=event: open_event_form(item),
             ))
         if not rows:
-            rows.append(ft.Text("등록된 일정이 없습니다.", size=13, color="#64748B"))
+            rows.append(ft.Text("등록된 일정이 없습니다.", size=13, color="#6B7280"))
         listing = ft.Column(
             rows, spacing=6, tight=True, horizontal_alignment="stretch",
             **({"scroll": ft.ScrollMode.AUTO, "height": 330} if len(rows) > 4 else {}),
         )
         show_event_view("list", [
-            ft.Text(f"📌 {day_text} 일정", size=16, weight="bold", color="#1E3A8A"),
+            ft.Text(f"{day_text} 일정", size=16, weight="w600", color="#1F2937"),
             listing,
-            *([ft.Text("구글 일정은 구글 캘린더 앱에서 고칠 수 있습니다.", size=11, color="#64748B")]
+            *([ft.Text("구글 일정은 구글 캘린더 앱에서 고칠 수 있습니다.", size=11, color="#6B7280")]
               if any(event.get("google") for event in selected_events()) else []),
-            *([ft.Text(message, size=12, color="#137333")] if message else []),
+            *([ft.Text(message, size=12, color="#4F7F5C")] if message else []),
             ft.Row([
-                event_button("일정 추가", "#2563EB", lambda e: open_event_form()),
-                event_button("닫기", "#64748B", close_event_popup),
+                event_button("일정 추가", "#3F6EA8", lambda e: open_event_form()),
+                event_button("닫기", SOFT_BUTTON, close_event_popup),
             ], spacing=8),
         ])
 
@@ -3744,7 +3772,7 @@ async def main(page: ft.Page):
             open_alarm_settings_popup()
 
         page.show_dialog(ft.AlertDialog(
-            title=ft.Text("알람 권한이 필요합니다", size=16, weight="bold", color="#1E3A8A"),
+            title=ft.Text("알람 권한이 필요합니다", size=16, weight="w600", color="#1F2937"),
             content=ft.Text(f"{lead}지금은 알람이 울리지 않습니다. 알람 설정에서 알림 권한과 정확한 알람 권한을 허용해 주세요.", size=13),
             actions=[
                 ft.TextButton("나중에", on_click=lambda e: page.pop_dialog()),
@@ -3754,14 +3782,14 @@ async def main(page: ft.Page):
 
     def open_event_form(event=None):
         def field(label, value, number=False, **kwargs):
-            return ft.TextField(
+            return ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
                 label=label, value=value, text_size=14, height=46, cursor_width=1,
                 content_padding=10, label_style=ft.TextStyle(size=12),
                 keyboard_type=ft.KeyboardType.NUMBER if number else ft.KeyboardType.TEXT, **kwargs,
             )
 
         def picker(label, options, value, **kwargs):
-            return ft.Dropdown(
+            return ft.Dropdown(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", 
                 label=label, value=str(value), text_size=13, dense=True, expand=1,
                 label_style=ft.TextStyle(size=12), content_padding=10,
                 options=[ft.DropdownOption(key=str(key), text=text) for key, text in options.items()], **kwargs,
@@ -3777,7 +3805,7 @@ async def main(page: ft.Page):
         until_field = field("끝나는 날 (비우면 계속)", source["until"].replace("-", ""), number=True, expand=1)
         until_row = ft.Row([until_field], spacing=0)
         memo_input = field("메모", source["memo"])
-        error_text = ft.Text("", size=12, color="#D93025", visible=False)
+        error_text = ft.Text("", size=12, color="#C2574F", visible=False)
 
         def update_repeat(e=None):
             repeating = repeat_picker.value != "none"
@@ -3815,8 +3843,8 @@ async def main(page: ft.Page):
 
         repeating_edit = event is not None and event["repeat"] != "none"
         show_event_view("form", [
-            ft.Text("일정 수정" if event else "일정 추가", size=16, weight="bold", color="#1E3A8A"),
-            *([ft.Text("반복되는 모든 날짜가 함께 바뀝니다.", size=11, color="#D93025")] if repeating_edit else []),
+            ft.Text("일정 수정" if event else "일정 추가", size=16, weight="w600", color="#1F2937"),
+            *([ft.Text("반복되는 모든 날짜가 함께 바뀝니다.", size=11, color="#C2574F")] if repeating_edit else []),
             title_field,
             ft.Row([date_field, time_field], spacing=8),
             ft.Row([repeat_picker, alarm_picker], spacing=8),
@@ -3824,9 +3852,9 @@ async def main(page: ft.Page):
             memo_input,
             error_text,
             ft.Row([
-                event_button("저장", "#2563EB", save),
-                *([event_button("삭제", "#D93025", lambda e: ask_delete_event(event))] if event else []),
-                event_button("취소", "#64748B", lambda e: open_event_popup()),
+                event_button("저장", "#3F6EA8", save),
+                *([event_button("삭제", "#C2574F", lambda e: ask_delete_event(event))] if event else []),
+                event_button("취소", SOFT_BUTTON, lambda e: open_event_popup()),
             ], spacing=8),
             # 키보드가 열려도 메모와 저장 버튼까지 올릴 수 있는 여백.
             ft.Container(height=180),
@@ -3846,18 +3874,18 @@ async def main(page: ft.Page):
 
         if repeating:
             buttons = [
-                event_button(f"{int(day_key[5:7])}월 {int(day_key[8:])}일만 삭제", "#2563EB", delete_day, expand=None),
-                event_button("반복 일정 전체 삭제", "#D93025", delete_all, expand=None),
+                event_button(f"{int(day_key[5:7])}월 {int(day_key[8:])}일만 삭제", "#3F6EA8", delete_day, expand=None),
+                event_button("반복 일정 전체 삭제", "#C2574F", delete_all, expand=None),
             ]
         else:
-            buttons = [event_button("삭제", "#D93025", delete_all, expand=None)]
+            buttons = [event_button("삭제", "#C2574F", delete_all, expand=None)]
         show_event_view("delete", [
-            ft.Text("일정 삭제", size=16, weight="bold", color="#D93025"),
-            ft.Text(event["title"], size=15, weight="bold"),
+            ft.Text("일정 삭제", size=16, weight="w600", color="#C2574F"),
+            ft.Text(event["title"], size=15, weight="w500"),
             ft.Text("전체 삭제는 지난 날짜의 일정도 함께 지웁니다." if repeating else "이 일정을 삭제할까요?",
-                    size=12, color="#64748B"),
+                    size=12, color="#6B7280"),
             *buttons,
-            event_button("취소", "#64748B", lambda e: open_event_popup(), expand=None),
+            event_button("취소", SOFT_BUTTON, lambda e: open_event_popup(), expand=None),
         ])
 
     # [UI 개선] 키보드 표시 시 메모 입력란 가시성 및 알람 정보 배치 개선
@@ -3865,13 +3893,13 @@ async def main(page: ft.Page):
     popup_card = make_full_width_sheet(ft.Column([
             ft.Row([popup_date_title], alignment="center"),
             event_summary_row,
-            ft.Row([current_status_display, ft.ElevatedButton(content=ft.Container(ft.Text("근무변경", size=13, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#374151", height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=ft.Padding.symmetric(horizontal=14)), on_click=open_status_picker)], alignment="spaceBetween"),
+            ft.Row([current_status_display, flat_button(content=ft.Container(ft.Text("근무변경", size=13, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=ft.Padding.symmetric(horizontal=14)), on_click=open_status_picker)], alignment="spaceBetween"),
             ft.Divider(height=1),
             date_route_row,
             date_first_trip_row,
             ft.Row([
                 hour_display_box,
-                ft.Container(content=ft.Text(":", size=18, weight="bold", color="black"), width=24, alignment=ft.Alignment.CENTER),
+                ft.Container(content=ft.Text(":", size=18, weight="w600", color="#1F2937"), width=24, alignment=ft.Alignment.CENTER),
                 minute_display_box,
                 ft.Container(width=24),
                 order_display_box,
@@ -3891,8 +3919,8 @@ async def main(page: ft.Page):
                 spacing=4,
                 horizontal_alignment="stretch",
             ),
-            ft.Row([ft.Container(content=ft.Text("저장", size=14, weight="bold", color="white"), bgcolor="#2563EB", alignment=ft.Alignment(0, 0), width=145, height=36, border_radius=6, on_click=lambda e: select_status_and_save("저장"))], alignment="center"), ft.Divider(height=1, color="transparent"),
-            ft.Row([ft.TextButton("선택취소(삭제)", on_click=lambda e: select_status_and_save("선택취소"), style=ft.ButtonStyle(color="red")), ft.TextButton("닫기", on_click=lambda e: setattr(popup_layer, "visible", False) or page.update())], alignment="spaceBetween"),
+            ft.Row([ft.Container(content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor="#3F6EA8", alignment=ft.Alignment(0, 0), width=145, height=36, border_radius=6, on_click=lambda e: select_status_and_save("저장"))], alignment="center"), ft.Divider(height=1, color="transparent"),
+            ft.Row([ft.TextButton("선택취소(삭제)", on_click=lambda e: select_status_and_save("선택취소"), style=ft.ButtonStyle(color="#C2574F")), ft.TextButton("닫기", on_click=lambda e: setattr(popup_layer, "visible", False) or page.update())], alignment="spaceBetween"),
             # 메모 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
             # 키보드 위까지 올릴 수 있는 스크롤 여백.
             ft.Container(height=180),
@@ -3901,11 +3929,11 @@ async def main(page: ft.Page):
     # 상단 내비게이션 바 (이전달 / 다음달 이동) 버튼 컴포넌트
     today_month_button = ft.TextButton(
         "오늘", visible=False, on_click=lambda e: go_today_month(e),
-        style=ft.ButtonStyle(color="#2563EB", padding=2),
+        style=ft.ButtonStyle(color="#3F6EA8", padding=2),
     )
     
     header_nav = ft.Row([
-        ft.TextButton("◀ 이전", on_click=lambda e: move_prev(e), style=ft.ButtonStyle(color="black", padding=0)),
+        ft.IconButton(ft.Icons.CHEVRON_LEFT, on_click=lambda e: move_prev(e), icon_color="#6B7280", icon_size=24, width=44, height=36, padding=0, tooltip="이전 달"),
         ##ft.Row([month_title, today_month_button], spacing=2, tight=True),
         ft.Container(
         content=ft.Row(
@@ -3917,20 +3945,20 @@ async def main(page: ft.Page):
         expand=True,
         alignment=ft.Alignment.CENTER,
         ),
-        ft.TextButton("다음 ▶", on_click=lambda e: move_next(e), style=ft.ButtonStyle(color="black", padding=0)),
-    ], alignment="spaceBetween", height=32)
-    topbar_title = ft.Text("", size=17, weight="bold", color="black")
+        ft.IconButton(ft.Icons.CHEVRON_RIGHT, on_click=lambda e: move_next(e), icon_color="#6B7280", icon_size=24, width=44, height=36, padding=0, tooltip="다음 달"),
+    ], alignment="spaceBetween", height=36)
+    topbar_title = ft.Text("", size=17, weight="w600", color="#1F2937")
     topbar_back_row = ft.Row([
-        ft.TextButton(content=ft.Text("🏠 달력으로 가기", size=14, weight="bold", color="#2563EB"), on_click=lambda e: page.go("/")),
+        ft.IconButton(ft.Icons.ARROW_BACK, on_click=lambda e: page.go("/"), icon_color="#6B7280", icon_size=20, width=40, height=40, padding=0, tooltip="달력으로 가기"),
         topbar_title,
-    ], alignment="start", spacing=14, visible=False)
+    ], alignment="start", spacing=2, visible=False)
     # 하단 '달력으로 가기' 버튼은 제거됨 (상단 버튼으로 통일)
-    mangeun_setting_row = ft.Row([mangeun_value_text, ft.ElevatedButton("변경", on_click=lambda e: setattr(mangeun_popup_layer, "visible", True) or page.update(), bgcolor="#2563EB", color="white", width=68, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), text_style=ft.TextStyle(size=11, weight="bold"), padding=0))], alignment="start", vertical_alignment="center", spacing=6, height=22)
+    mangeun_setting_row = ft.Row([mangeun_value_text, flat_button("변경", on_click=lambda e: setattr(mangeun_popup_layer, "visible", True) or page.update(), bgcolor="#3F6EA8", color="white", width=68, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), text_style=ft.TextStyle(size=11, weight="w500"), padding=0))], alignment="start", vertical_alignment="center", spacing=6, height=22)
 
     mangeun_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text("만근 기준 변경", size=16, weight="bold", color="black"),
-            ft.Text("탭해서 숫자를 선택하면 바로 적용돼요.", size=12, color="grey"),
-            ft.Row([ft.Text("만근:", size=13, weight="bold", color="black"), mangeun_display_box], alignment="center", spacing=10),
+            ft.Text("만근 기준 변경", size=16, weight="w600", color="#1F2937"),
+            ft.Text("탭해서 숫자를 선택하면 바로 적용돼요.", size=12, color="#6B7280"),
+            ft.Row([ft.Text("만근:", size=13, weight="w500", color="#1F2937"), mangeun_display_box], alignment="center", spacing=10),
             ft.Row([ft.TextButton("닫기", on_click=lambda e: setattr(mangeun_popup_layer, "visible", False) or page.update())], alignment="center"),
         ], spacing=10, tight=True))
 
@@ -3953,7 +3981,7 @@ async def main(page: ft.Page):
     # 좌우 모두 같은 3행 높이를 사용해 모든 세로선이 가로선과 외곽선에 맞닿게 한다.
     SUMMARY_ROW_H = 28
     SUMMARY_TOTAL_H = SUMMARY_ROW_H * 3
-    SUMMARY_LINE = "#93C5FD"
+    SUMMARY_LINE = "#E3E7ED"
 
     def fixed_summary_cell(text_control, height, expand=1, bottom_border=False, horizontal_padding=10):
         return ft.Container(
@@ -4017,7 +4045,7 @@ async def main(page: ft.Page):
     summary_area_holder = ft.Column([], spacing=0, tight=True)
 
     # 🗑️ 리셋 관련: 확인 팝업 + 실제 초기화 로직
-    reset_confirm_popup_layer = ft.Container(visible=False, bgcolor="#AA000000", alignment=ft.Alignment(0, 0), expand=True)
+    reset_confirm_popup_layer = ft.Container(visible=False, bgcolor="#66111827", alignment=ft.Alignment(0, 0), expand=True)
 
     def close_reset_popup(e):
         reset_confirm_popup_layer.visible = False
@@ -4042,11 +4070,11 @@ async def main(page: ft.Page):
         show_backup_message("초기화 완료", "근무 기록과 반복 패턴을 지웠습니다.\n설정 → 백업 복원에서 되돌릴 수 있습니다.")
 
     reset_confirm_popup_layer.content = make_full_width_sheet(ft.Column([
-            ft.Text("⚠️ 근무 기록 초기화", size=16, weight="bold", color="#D93025"),
-            ft.Text("입력하신 모든 날짜의 근무 기록과 반복 근무 패턴이 삭제됩니다. 구글로 내보낸 근무도 함께 지워집니다.\n\n잘못 눌렀을 때는 설정 → 백업 복원에서 되돌릴 수 있습니다.", size=13, color="black"),
+            ft.Text("근무 기록 초기화", size=16, weight="w600", color="#C2574F"),
+            ft.Text("입력하신 모든 날짜의 근무 기록과 반복 근무 패턴이 삭제됩니다. 구글로 내보낸 근무도 함께 지워집니다.\n\n잘못 눌렀을 때는 설정 → 백업 복원에서 되돌릴 수 있습니다.", size=13, color="#1F2937"),
             ft.Row([
-                ft.ElevatedButton(content=ft.Container(ft.Text("초기화", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#D93025", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=do_reset),
-                ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_reset_popup),
+                flat_button(content=ft.Container(ft.Text("초기화", size=14, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#C2574F", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=do_reset),
+                flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color="#1F2937"), alignment=ft.Alignment.CENTER), bgcolor="#EEF1F5", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_reset_popup),
             ], spacing=8),
         ], spacing=12, tight=True))
 
@@ -4056,11 +4084,11 @@ async def main(page: ft.Page):
 
     next_work_text = ft.Text("", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS)
     guide_text = ft.Row([
-        ft.Container(content=next_work_text, padding=ft.Padding.only(left=8, bottom=0), expand=1),
-    ], alignment="spaceBetween", height=28)
+        ft.Container(content=next_work_text, alignment=ft.Alignment.CENTER, expand=1),
+    ], alignment="center", height=26)
 
     # 긴급연락처 신규 등록 폼 컴포넌트
-    emergency_form_container = ft.Container(padding=ft.Padding.only(top=8), content=ft.Column([ft.Row([ft.Text("🚨 긴급연락처", size=16, weight="bold", color="#1E3A8A")]), ft.Divider(height=1), ft.Row([em_name := ft.TextField(cursor_width=1, label="이름/서비스명", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8), em_phone := ft.TextField(cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE), ft.ElevatedButton(content=ft.Text("등록", size=12, weight="bold", color="white"), bgcolor="#2563EB", width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_emergency_item())], spacing=4), ft.Divider(height=1, color="#E2E8F0")]))
+    emergency_form_container = ft.Container(padding=ft.Padding.only(top=8), content=ft.Column([ft.Row([ft.Text("긴급연락처", size=16, weight="w600", color="#1F2937")]), ft.Divider(height=1), ft.Row([em_name := ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="이름/서비스명", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8), em_phone := ft.TextField(border_color="#CBD2DB", border_width=1, focused_border_color="#3F6EA8", cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE), flat_button(content=ft.Text("등록", size=12, weight="w500", color="white"), bgcolor="#3F6EA8", width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_emergency_item())], spacing=4), ft.Divider(height=1, color="#E9ECF1")]))
 
     contacts_content_host = ft.Container(visible=False)
 

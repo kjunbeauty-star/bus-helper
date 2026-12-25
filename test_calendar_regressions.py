@@ -166,6 +166,14 @@ class CalendarRegressionTests(unittest.TestCase):
         popups = source.split("open_popups = [")[1].split("]")[0]
         self.assertIn("settings_menu_popup_layer", popups)
 
+    def test_neighbor_month_days_are_faded_but_not_counted(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        draw = source.split("    def rebuild_interface():")[1]
+        self.assertIn("cal.monthdatescalendar(", draw)
+        self.assertIn("opacity=1 if cell_date.month == current['month'] else", draw)
+        # 근무·휴무 수는 이번 달 날짜만 센다.
+        self.assertIn("for d in range(1, days_in_month + 1)]", draw)
+
     def test_reset_is_in_settings_and_saves_a_copy_first(self):
         source = Path("main.py").read_text(encoding="utf-8")
         guide = source.split("    guide_text = ft.Row([")[1].split("height=28)")[0]

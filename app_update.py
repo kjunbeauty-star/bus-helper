@@ -122,16 +122,16 @@ def show_update_dialog(page, launcher, release):
 
     dialog = ft.AlertDialog(
         modal=True,
-        title=ft.Text("새 버전이 있습니다", size=16, weight="bold", color="#1E3A8A"),
+        title=ft.Text("새 버전이 있습니다", size=16, weight="w600", color="#1F2937"),
         content=ft.Column([
             ft.Text(f"버스캘린더 {release.tag_name} 업데이트가 있습니다.", size=13),
-            ft.Text(release.name, size=12, weight="bold"),
-            ft.Text("주요 변경사항", size=12, weight="bold"),
+            ft.Text(release.name, size=12, weight="w500"),
+            ft.Text("주요 변경사항", size=12, weight="w500"),
             ft.Text(release.body, size=12),
         ], tight=True, spacing=8),
         scrollable=True,
         actions=[ft.TextButton("그냥 사용", on_click=later),
-                 ft.ElevatedButton("업데이트", bgcolor="#2563EB", color="white", on_click=update,
+                 ft.ElevatedButton("업데이트", bgcolor="#3F6EA8", color="white", on_click=update,
                                    disabled=not bool(release.apk_url))],
     )
     page.show_dialog(dialog)
