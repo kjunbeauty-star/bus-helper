@@ -9,6 +9,7 @@ import asyncio
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 import flet as ft
+import flet.canvas as cv
 import json
 from annual_leave import calculate_annual_leave, calculate_pay_grade, parse_join_date
 from app_update import check_for_update, get_current_app_version
@@ -469,7 +470,7 @@ async def main(page: ft.Page):
             content=ft.Column([
                 ft.Icon(icon, size=20), ft.Text(label, size=12, weight="bold", no_wrap=True),
             ], spacing=0, tight=True, horizontal_alignment="center", alignment="center"),
-            data=tab, expand=1, height=46, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
+            data=tab, expand=1, height=52, border_radius=12, alignment=ft.Alignment.CENTER, on_click=on_click,
         )
 
     def open_calendar_tab(e=None):
@@ -482,6 +483,44 @@ async def main(page: ft.Page):
         nav_button(ft.Icons.CONTACT_PHONE, "연락처", "긴급연락처", lambda e: navigate_to("/emergency")),
         nav_button(ft.Icons.SETTINGS, "설정", "설정", lambda e: navigate_to("/settings")),
     ]
+
+    # 위 화면의 아래쪽 선이 누른 메뉴를 둥글게 감싸며 한 줄로 이어진다.
+    NAV_LINE_COLOR = "#2563EB"
+    nav_line = {"width": 0}
+
+    def draw_nav_line():
+        width = nav_line["width"]
+        if width <= 0:
+            return
+        cell = width / len(nav_buttons)
+        index = next((i for i, button in enumerate(nav_buttons) if button.data == current_tab), 0)
+        left, right = cell * index + 9, cell * (index + 1) - 9
+        top, bottom, join, corner = 1, 52, 8, 14
+        path = cv.Path
+        nav_canvas.shapes = [cv.Path(
+            [
+                path.MoveTo(0, top), path.LineTo(left - join, top),
+                path.QuadraticTo(left, top, left, top + join),
+                path.LineTo(left, bottom - corner),
+                path.QuadraticTo(left, bottom, left + corner, bottom),
+                path.LineTo(right - corner, bottom),
+                path.QuadraticTo(right, bottom, right, bottom - corner),
+                path.LineTo(right, top + join),
+                path.QuadraticTo(right, top, right + join, top),
+                path.LineTo(width, top),
+            ],
+            paint=ft.Paint(color=NAV_LINE_COLOR, stroke_width=1, style=ft.PaintingStyle.STROKE),
+        )]
+
+    def resize_nav_line(e):
+        nav_line["width"] = e.width
+        draw_nav_line()
+        nav_canvas.update()
+
+    nav_canvas = cv.Canvas(
+        content=ft.Row(nav_buttons, spacing=0, vertical_alignment="start"),
+        height=54, on_resize=resize_nav_line,
+    )
 
     # ==========================================================
     # [UI 개선]
@@ -2346,9 +2385,9 @@ async def main(page: ft.Page):
 
         for button in nav_buttons:
             selected = button.data == tab_name
-            button.bgcolor = "#2563EB" if selected else "#FFFFFF"
             for part in button.content.controls:
-                part.color = "white" if selected else "#475569"
+                part.color = NAV_LINE_COLOR if selected else "#475569"
+        draw_nav_line()
 
         topbar_back_row.visible = tab_name != "달력"
         # 🛠️ summary_area(근무/휴무/만근 요약)는 visible=False로만 숨기면 자리(공백)가 그대로 남는 문제가 있어서,
@@ -4034,18 +4073,7 @@ async def main(page: ft.Page):
     )
 
     bottom_bar = ft.Container(
-        content=ft.Column(
-            [
-                ft.Divider(height=1),
-                ft.Row(
-                    nav_buttons,
-                    alignment="spaceAround",
-                    spacing=4,
-                ),
-            ],
-            spacing=0,
-        ),
-        bgcolor="#FFFFFF",
+        content=nav_canvas,
         height=BOTTOM_BAR_HEIGHT,
         padding=ft.Padding.only(bottom=4),
     )
