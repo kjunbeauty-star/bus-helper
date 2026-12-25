@@ -464,9 +464,24 @@ async def main(page: ft.Page):
     # 📇 전화번호부는 이제 하단 '연락처' 탭 안에 통합되어 있음 (별도 큰 버튼 제거됨)
 
     # [하단 탭 메뉴 버튼] 기사님 디자인 피드백 반영 (텍스트 이모지 장착 및 한여름의 패딩 제거 버전)
-    btn_status = ft.ElevatedButton(content=ft.Container(content=ft.Text("📊 근무현황", color="white", size=11, weight="bold"), alignment=ft.Alignment.CENTER), expand=1, height=40, style=ft.ButtonStyle(bgcolor="grey", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: navigate_to("/status"))
-    btn_setting = ft.ElevatedButton(content=ft.Container(content=ft.Text("📇 연락처", color="white", size=11, weight="bold"), alignment=ft.Alignment.CENTER), expand=1, height=40, style=ft.ButtonStyle(bgcolor="grey", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: navigate_to("/emergency"))
-    btn_config = ft.ElevatedButton(content=ft.Container(content=ft.Text("⚙️ 설정", color="white", size=11, weight="bold"), alignment=ft.Alignment.CENTER), expand=1, height=40, style=ft.ButtonStyle(bgcolor="grey", shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: navigate_to("/settings"))
+    def nav_button(icon, label, tab, on_click):
+        return ft.Container(
+            content=ft.Column([
+                ft.Icon(icon, size=20), ft.Text(label, size=12, weight="bold", no_wrap=True),
+            ], spacing=0, tight=True, horizontal_alignment="center", alignment="center"),
+            data=tab, expand=1, height=46, border_radius=8, alignment=ft.Alignment.CENTER, on_click=on_click,
+        )
+
+    def open_calendar_tab(e=None):
+        # 달력을 보고 있을 때 누르면 이번 달로 돌아온다.
+        go_today_month(e) if current_tab == "달력" else page.go("/")
+
+    nav_buttons = [
+        nav_button(ft.Icons.CALENDAR_MONTH, "달력", "달력", open_calendar_tab),
+        nav_button(ft.Icons.BAR_CHART, "근무현황", "근무현황", lambda e: navigate_to("/status")),
+        nav_button(ft.Icons.CONTACT_PHONE, "연락처", "긴급연락처", lambda e: navigate_to("/emergency")),
+        nav_button(ft.Icons.SETTINGS, "설정", "설정", lambda e: navigate_to("/settings")),
+    ]
 
     # ==========================================================
     # [UI 개선]
@@ -1667,8 +1682,8 @@ async def main(page: ft.Page):
             show_backup_message("되돌릴 수 없습니다", str(exc))
             return
         show_restore_confirm(
-            "복원 전으로 되돌릴까요?", "복원한 뒤에 입력한 내용은 사라집니다.",
-            "복원 전", before, data, undo=True,
+            "복원·초기화 전으로 되돌릴까요?", "그 뒤에 입력한 내용은 사라집니다.",
+            "되돌릴 내용", before, data, undo=True,
         )
 
     def show_restore_confirm(title, note, new_label, before, data, undo):
@@ -1702,20 +1717,24 @@ async def main(page: ft.Page):
             ],
         ))
 
+    async def remember_before_change(before):
+        """복원이나 초기화 직전 내용을 하나 남겨 두어 되돌릴 수 있게 한다."""
+        undo_text = build_backup(before, datetime.now(KST), get_current_app_version()).decode("utf-8")
+        await page.shared_preferences.set(STORAGE_RESTORE_UNDO_KEY, undo_text)
+        restore_undo_state["value"] = undo_text
+
     async def run_restore(before, data, undo):
         try:
             if not undo:
                 # 덮어쓰기 전에 지금 내용을 먼저 저장해 두어야 되돌릴 수 있다.
-                undo_text = build_backup(before, datetime.now(KST), get_current_app_version()).decode("utf-8")
-                await page.shared_preferences.set(STORAGE_RESTORE_UNDO_KEY, undo_text)
-                restore_undo_state["value"] = undo_text
+                await remember_before_change(before)
             apply_backup_data(data)
             await store_backup_data()
             if undo:
                 await page.shared_preferences.remove(STORAGE_RESTORE_UNDO_KEY)
                 restore_undo_state["value"] = ""
             title = "되돌리기 완료" if undo else "복원 완료"
-            message = "복원 전 내용으로 되돌렸습니다." if undo else "백업 내용으로 복원했습니다."
+            message = "이전 내용으로 되돌렸습니다." if undo else "백업 내용으로 복원했습니다."
         except Exception as exc:
             print(f"[Backup] restore failed: {exc}", flush=True)
             title, message = "복원 실패", "저장하지 못해 이전 내용을 그대로 두었습니다."
@@ -1791,7 +1810,7 @@ async def main(page: ft.Page):
         ]
         if restore_undo_state["value"]:
             controls.append(ft.TextButton(
-                "마지막 복원 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#D93025"),
+                "마지막 복원·초기화 되돌리기", on_click=ask_undo_restore, style=ft.ButtonStyle(color="#D93025"),
             ))
         return controls
 
@@ -2217,6 +2236,7 @@ async def main(page: ft.Page):
             *([] if IS_GENERAL else [settings_menu_row(
                 "🔄 업데이트확인", lambda e: page.run_task(check_for_update, page, url_launcher, True),
             )]),
+            settings_menu_row("🗑️ 근무 초기화", open_reset_popup),
             ft.Container(
                 content=ft.Text("by wjlee", size=10, color="#94A3B8", text_align="center"),
                 alignment=ft.Alignment.CENTER,
@@ -2319,18 +2339,16 @@ async def main(page: ft.Page):
             page.run_task(save_all_to_client_storage)
             rebuild_phonebook_view()
 
-    # 🔄 [메인 함수] 하단 메뉴 탭 전환 마스터 제어 함수 — 달력은 홈 화면(버튼 없음), 나머지는 topbar 뒤로가기로 복귀
+    # 🔄 [메인 함수] 하단 메뉴 탭 전환 마스터 제어 함수 — 달력은 홈 화면, 나머지는 topbar 뒤로가기로 복귀
     def change_tab(tab_name):
         nonlocal current_tab
         current_tab = tab_name
 
-        btn_status.style = ft.ButtonStyle(color="white" if tab_name == "근무현황" else "#94A3B8", bgcolor="#2563EB" if tab_name == "근무현황" else "transparent", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
-        btn_setting.style = ft.ButtonStyle(color="white" if tab_name == "긴급연락처" else "#94A3B8", bgcolor="#2563EB" if tab_name == "긴급연락처" else "transparent", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
-        btn_config.style = ft.ButtonStyle(color="white" if tab_name == "설정" else "#94A3B8", bgcolor="#2563EB" if tab_name == "설정" else "transparent", shape=ft.RoundedRectangleBorder(radius=6), padding=0)
-
-        btn_status.update()
-        btn_setting.update()
-        btn_config.update()
+        for button in nav_buttons:
+            selected = button.data == tab_name
+            button.bgcolor = "#2563EB" if selected else "#FFFFFF"
+            for part in button.content.controls:
+                part.color = "white" if selected else "#475569"
 
         topbar_back_row.visible = tab_name != "달력"
         # 🛠️ summary_area(근무/휴무/만근 요약)는 visible=False로만 숨기면 자리(공백)가 그대로 남는 문제가 있어서,
@@ -3227,16 +3245,15 @@ async def main(page: ft.Page):
                     )
                     show_route_number = len(routes_state["routes"]) > 1 or historical_deleted_route
                     status_order = str(order_no) if status in ("오전", "오후", "전일", "근무") and order_no else ""
-                    # Android의 화면 폭/시스템 글꼴 배율이 큰 기기에서도 글자 하단이
-                    # 잘리지 않도록 좁은 화면에서는 한 단계 축소하고 행 높이는 여유 있게 둔다.
-                    compact_calendar_text = (page.width or 400) < 380
-                    calendar_status_size = 9 if compact_calendar_text else 10
-                    calendar_order_size = 6.5 if compact_calendar_text else 7
-                    normal_line_height = calendar_status_size * 1.5
-                    calendar_line_height = min(normal_line_height, body_line_height)
-                    vertical_text_ratio = calendar_line_height / normal_line_height
-                    calendar_status_size *= vertical_text_ratio
-                    calendar_order_size *= vertical_text_ratio
+                    # 첫탕 시간을 가장 크게, 근무를 그다음으로 쓴다. 글자 하단이 잘리지 않도록
+                    # 줄 높이를 글자의 1.5배로 두고, 칸이 낮거나 좁으면 그만큼 줄인다.
+                    cell_text_width = max(1, ((page.width or 400) - 8) / 7 - 5)
+                    line_text_limit = body_line_height / 1.5
+                    calendar_time_size = fit_text_size(
+                        start_time, cell_text_width, min(15, line_text_limit), 8, bold=True)
+                    calendar_status_size = fit_text_size(
+                        status, cell_text_width - (8 if status_order else 0), min(13, line_text_limit), 7, bold=True)
+                    calendar_order_size = calendar_status_size * 0.7
                     calendar_route_number = ""
                     if show_route_number and status in ("오전", "오후"):
                         stored_number = str(route_number or "").strip()
@@ -3246,13 +3263,12 @@ async def main(page: ft.Page):
                             calendar_route = default_route(routes_state)
                         number = str(calendar_route["route_number"] if calendar_route else stored_number).strip()
                         calendar_route_number = number.removeprefix("급행").strip()
-                    route_font_size = 7 if compact_calendar_text else 8
-                    route_font_size *= vertical_text_ratio
+                    route_font_size = calendar_status_size * 0.8
                     status_font_size = calendar_status_size
                     order_font_size = calendar_order_size
                     if calendar_route_number:
                         # 셀의 여유 폭을 기준으로 상태줄만 함께 축소한다. 시간 크기는 유지한다.
-                        available_width = max(1, ((page.width or 400) - 24) / 7 - 4)
+                        available_width = cell_text_width
                         estimated_width = (len(calendar_route_number) * route_font_size * 0.75
                                            + len(status) * status_font_size * 1.15
                                            + len(status_order) * order_font_size * 0.75 + 2)
@@ -3267,11 +3283,11 @@ async def main(page: ft.Page):
                     status_display = ft.Row(route_prefix + [
                         ft.Text(status, size=status_font_size, weight="bold", color=text_color, no_wrap=True),
                     ] + ([ft.Text(status_order, size=order_font_size, weight="normal", color="#64748B", no_wrap=True)] if status_order else []), alignment="center", vertical_alignment="center", spacing=0, tight=True)
-                    time_text = ft.Text(start_time, size=calendar_status_size, weight="normal", color=text_color, no_wrap=True) if start_time and status != "휴무" else None
+                    time_text = ft.Text(start_time, size=calendar_time_size, weight="bold", color=text_color, no_wrap=True) if start_time and status != "휴무" else None
                     time_display = ft.Row([time_text] if time_text else [], alignment="center", vertical_alignment="center", spacing=0)
                     departure = departure_for(date_key, day_info)
                     departure_display = ft.Row([ft.Text(
-                        departure, size=calendar_status_size, weight="normal", color=text_color,
+                        departure, size=fit_text_size(departure, cell_text_width, min(10, line_text_limit), 7), weight="normal", color=text_color,
                         no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS,
                         text_align="center", expand=True,
                     )], alignment="center", vertical_alignment="center", spacing=0) if departure and time_text else None
@@ -3282,10 +3298,10 @@ async def main(page: ft.Page):
                     memo_text = DATE_MEMOS.get(date_key, "")
                     memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
                     # 짧은 메모도 공통 행 높이 안에 받침 여유를 두고 표시한다.
-                    memo_base_size = min(9, calendar_line_height / 1.6)
+                    memo_base_size = min(10, body_line_height / 1.6)
                     memo_size = fit_text_size(memo_text, memo_width, memo_base_size, min(6.5, memo_base_size))
                     memo_control = ft.Text(memo_text, size=memo_size, color="black", no_wrap=True, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, text_align="center", expand=True) if memo_text else None
-                    memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=calendar_line_height)
+                    memo_display = ft.Row([memo_control] if memo_control else [], alignment="center", vertical_alignment="center", spacing=0, height=body_line_height)
                     is_today = (current['year'] == today_y and current['month'] == today_m and day == today_d)
                     date_labels = []
                     if holiday_name:
@@ -3297,7 +3313,7 @@ async def main(page: ft.Page):
                     # 오늘 날짜 강조 방식을
                     # 파란 테두리 → 숫자 강조 방식으로 변경
                     # ==========================================================
-                    day_number_display = ft.Text(f"{day}", size=10, weight="normal", italic=False, color="white" if is_today else day_number_color, offset=ft.Offset(0, -0.08))
+                    day_number_display = ft.Text(f"{day}", size=11.5, weight="normal", italic=False, color="white" if is_today else day_number_color, offset=ft.Offset(0, -0.08))
                     day_number_row = ft.Row(
                         [day_number_display] +
                         # 알람 아이콘이 날짜숫자에 바짝 붙어 보이던 것을 살짝 띄우기 위해 spacing을 3→6으로 확대
@@ -3954,18 +3970,27 @@ async def main(page: ft.Page):
         reset_confirm_popup_layer.visible = False
         page.update()
 
-    def do_reset(e):
+    async def do_reset(e):
+        reset_confirm_popup_layer.visible = False
+        try:
+            # 지우기 전에 지금 내용을 저장해 둔다. 저장하지 못하면 지우지 않는다.
+            await remember_before_change(collect_backup_data())
+        except Exception as exc:
+            print(f"[Reset] snapshot failed: {exc}", flush=True)
+            show_backup_message("초기화하지 않았습니다", "되돌릴 내용을 저장하지 못해 근무를 그대로 두었습니다. 다시 시도해 주세요.")
+            return
         USER_SCHEDULES.clear()
         pattern_state["name"], pattern_state["anchor_date"], pattern_state["anchor_index"] = None, None, 0
         pattern_state["history"] = []
         page.run_task(save_all_to_client_storage)
         page.run_task(reconcile_alarms, "schedule_reset")
-        reset_confirm_popup_layer.visible = False
+        rebuild_settings_view()
         rebuild_interface()
+        show_backup_message("초기화 완료", "근무 기록과 반복 패턴을 지웠습니다.\n설정 → 백업 복원에서 되돌릴 수 있습니다.")
 
     reset_confirm_popup_layer.content = make_full_width_sheet(ft.Column([
             ft.Text("⚠️ 근무 기록 초기화", size=16, weight="bold", color="#D93025"),
-            ft.Text("입력하신 모든 날짜의 근무 기록과 반복 근무 패턴이 삭제됩니다.\n이 작업은 되돌릴 수 없습니다. 정말 초기화하시겠습니까?", size=13, color="black"),
+            ft.Text("입력하신 모든 날짜의 근무 기록과 반복 근무 패턴이 삭제됩니다. 구글로 내보낸 근무도 함께 지워집니다.\n\n잘못 눌렀을 때는 설정 → 백업 복원에서 되돌릴 수 있습니다.", size=13, color="black"),
             ft.Row([
                 ft.ElevatedButton(content=ft.Container(ft.Text("초기화", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="#D93025", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=do_reset),
                 ft.ElevatedButton(content=ft.Container(ft.Text("취소", size=14, weight="bold", color="white"), alignment=ft.Alignment.CENTER), bgcolor="grey", expand=1, height=40, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=close_reset_popup),
@@ -3977,8 +4002,7 @@ async def main(page: ft.Page):
         page.update()
 
     guide_text = ft.Row([
-        ft.Container(content=ft.Text("💡 날짜를 터치하여 근무를 입력 또는 수정하세요.", size=10, color="#666666"), padding=ft.Padding.only(left=8, bottom=0), expand=1),
-        ft.TextButton(content=ft.Text("🗑️ 리셋", size=11, weight="bold", color="#D93025"), on_click=open_reset_popup, style=ft.ButtonStyle(padding=0)),
+        ft.Container(content=ft.Text("💡 날짜를 터치하여 근무를 입력 또는 수정하세요.", size=12, color="#475569"), padding=ft.Padding.only(left=8, bottom=0), expand=1),
     ], alignment="spaceBetween", height=28)
 
     # 긴급연락처 신규 등록 폼 컴포넌트
@@ -4014,7 +4038,7 @@ async def main(page: ft.Page):
             [
                 ft.Divider(height=1),
                 ft.Row(
-                    [btn_status, btn_setting, btn_config],
+                    nav_buttons,
                     alignment="spaceAround",
                     spacing=4,
                 ),

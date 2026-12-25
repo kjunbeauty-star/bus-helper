@@ -133,7 +133,7 @@ class RestoreFlowTests(unittest.TestCase):
         for node in tree.body:
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "").startswith("STORAGE_"):
                 exec(compile(ast.Module([node], []), "main.py", "exec"), scope)
-        names = {"collect_backup_data", "apply_backup_data", "store_backup_data", "run_restore",
+        names = {"collect_backup_data", "apply_backup_data", "store_backup_data", "remember_before_change", "run_restore",
                  "save_all_to_client_storage", "save_routes", "save_alarm_settings", "save_events"}
         nodes = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
         self.assertEqual(len(nodes), len(names))

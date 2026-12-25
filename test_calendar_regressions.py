@@ -157,7 +157,7 @@ class CalendarRegressionTests(unittest.TestCase):
     def test_settings_menus_share_one_row_style_in_order(self):
         source = Path("main.py").read_text(encoding="utf-8")
         view = source.split("def rebuild_settings_view():")[1].split("contact_edit_dialog =")[0]
-        titles = ["ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인"]
+        titles = ["ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "연차계산", "백업 복원", "업데이트확인", "근무 초기화"]
         positions = [view.index(title) for title in titles]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(view.count("settings_menu_row("), len(titles))
@@ -166,10 +166,18 @@ class CalendarRegressionTests(unittest.TestCase):
         popups = source.split("open_popups = [")[1].split("]")[0]
         self.assertIn("settings_menu_popup_layer", popups)
 
+    def test_reset_is_in_settings_and_saves_a_copy_first(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        guide = source.split("    guide_text = ft.Row([")[1].split("height=28)")[0]
+        self.assertNotIn("open_reset_popup", guide)
+        reset = source.split("async def do_reset(e):")[1].split("reset_confirm_popup_layer.content")[0]
+        self.assertLess(reset.index("await remember_before_change("), reset.index("USER_SCHEDULES.clear()"))
+        self.assertLess(reset.index("return"), reset.index("USER_SCHEDULES.clear()"))
+
     def test_personal_events_are_separate_from_work_records(self):
         source = Path("main.py").read_text(encoding="utf-8")
         # 근무 초기화와 근무 삭제가 개인 일정을 지우면 안 된다.
-        reset = source.split("def do_reset(e):")[1].split("reset_confirm_popup_layer.content")[0]
+        reset = source.split("async def do_reset(e):")[1].split("reset_confirm_popup_layer.content")[0]
         work_delete = source.split("def select_status_and_save(action):")[1].split("memo_value =")[0]
         for block in (reset, work_delete):
             self.assertNotIn("EVENT_LIST", block)
