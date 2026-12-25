@@ -4,7 +4,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from alarm_models import AlarmSettings
-from widget_utils import WIDGET_DAYS, build_widget_data, normalize_widget_style
+from widget_utils import WIDGET_DAYS, build_widget_data, normalize_widget_style, widget_light_text
 
 KST = timezone(timedelta(hours=9))
 RES = Path(__file__).parent / "extensions/work_alarm/src/flutter/work_alarm/android/src/main/res"
@@ -49,6 +49,21 @@ class WidgetDataTests(unittest.TestCase):
         for bad in (None, [], {"dark": 1, "transparency": "50"}, {"transparency": 130},
                     {"transparency": float("nan")}, {"transparency": True}):
             self.assertEqual(normalize_widget_style(bad), default)
+
+    def test_text_color_follows_what_shows_through(self):
+        white, black, bright, dark = "#FFFFFF", "#1B2026", "#C9DCEB", "#201510"
+        self.assertFalse(widget_light_text(white, 0, dark))  # 불투명하면 배경 사진과 무관하다.
+        self.assertTrue(widget_light_text(black, 0, bright))
+        self.assertTrue(widget_light_text(white, 70, dark))
+        self.assertFalse(widget_light_text(white, 70, bright))
+        self.assertFalse(widget_light_text(black, 100, bright))
+
+    def test_light_text_layouts_differ_only_by_shadow(self):
+        def shape(name):
+            return [(node.tag, {key: value for key, value in node.attrib.items() if "shadow" not in key})
+                    for node in ET.parse(RES / "layout" / name).iter()]
+        for name in ("work_widget", "work_widget_day"):
+            self.assertEqual(shape(f"{name}.xml"), shape(f"{name}_light_text.xml"))
 
     def test_layouts_use_only_views_home_screens_accept(self):
         # RemoteViews가 모르는 View가 있으면 위젯 대신 오류 문구가 나온다.

@@ -140,30 +140,17 @@
             android:textColor="#374151"
             android:textSize="12dp" />
 
-        <FrameLayout
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="20dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY"
-                android:src="@drawable/work_widget_chip"
-                android:tint="#E8EEF4" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="오전"
-                android:textColor="#365E8F"
-                android:textSize="12dp" />
-        </FrameLayout>
+            android:layout_height="20dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="오전"
+            android:textColor="#365E8F"
+            android:textSize="14dp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -192,30 +179,17 @@
             android:textColor="#374151"
             android:textSize="12dp" />
 
-        <FrameLayout
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="20dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY"
-                android:src="@drawable/work_widget_chip"
-                android:tint="#E8EEF4" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="오전"
-                android:textColor="#365E8F"
-                android:textSize="12dp" />
-        </FrameLayout>
+            android:layout_height="20dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="오전"
+            android:textColor="#365E8F"
+            android:textSize="14dp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -244,30 +218,17 @@
             android:textColor="#374151"
             android:textSize="12dp" />
 
-        <FrameLayout
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="20dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY"
-                android:src="@drawable/work_widget_chip"
-                android:tint="#E8EEF4" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="오전"
-                android:textColor="#365E8F"
-                android:textSize="12dp" />
-        </FrameLayout>
+            android:layout_height="20dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="오전"
+            android:textColor="#365E8F"
+            android:textSize="14dp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -296,30 +257,17 @@
             android:textColor="#374151"
             android:textSize="12dp" />
 
-        <FrameLayout
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="20dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY"
-                android:src="@drawable/work_widget_chip"
-                android:tint="#F8EBEA" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="휴무"
-                android:textColor="#A54A43"
-                android:textSize="12dp" />
-        </FrameLayout>
+            android:layout_height="20dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="휴무"
+            android:textColor="#A54A43"
+            android:textSize="14dp" />
 
         <TextView
             android:layout_width="match_parent"
@@ -348,30 +296,17 @@
             android:textColor="#374151"
             android:textSize="12dp" />
 
-        <FrameLayout
+        <TextView
             android:layout_width="match_parent"
-            android:layout_height="20dp">
-
-            <ImageView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:importantForAccessibility="no"
-                android:scaleType="fitXY"
-                android:src="@drawable/work_widget_chip"
-                android:tint="#EFEBF4" />
-
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:ellipsize="end"
-                android:fontFamily="sans-serif-medium"
-                android:gravity="center"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:text="오후"
-                android:textColor="#694F8E"
-                android:textSize="12dp" />
-        </FrameLayout>
+            android:layout_height="20dp"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:text="오후"
+            android:textColor="#694F8E"
+            android:textSize="14dp" />
 
         <TextView
             android:layout_width="match_parent"

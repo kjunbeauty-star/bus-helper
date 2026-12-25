@@ -58,7 +58,7 @@ try:
 except ImportError:
     WorkAlarmService = FixedTextScale = None
 
-from widget_utils import build_widget_data, normalize_widget_style
+from widget_utils import build_widget_data, normalize_widget_style, widget_light_text
 from data_utils import split_line_heights, format_phone, normalize_contacts, normalize_input_data, normalize_schedules
 from lunar_utils import get_lunar_marker
 from holiday_sync import download_holidays, should_check_holidays
@@ -1981,29 +1981,31 @@ async def main(page: ft.Page):
         return controls
 
     def widget_preview():
-        """고른 바탕이 밝은 배경과 어두운 배경에서 어떻게 보이는지 보여준다."""
-        dark = widget_style_state["dark"]
-        soft, strong, status, chip = (("#EEF1F4", "#FFFFFF", "#9FB7D4", "#26384D") if dark
-                                      else ("#374151", "#111827", "#365E8F", "#E8EEF4"))
-        return ft.Stack([
-            ft.Row([
-                ft.Container(expand=1, bgcolor="#C9DCEB"), ft.Container(expand=1, bgcolor="#35424F"),
-            ], spacing=0, expand=True),
-            ft.Row([ft.Container(
-                content=ft.Row([
-                    ft.Column([
-                        ft.Text("내일", size=12, color=soft),
-                        ft.Container(
-                            content=ft.Text("오전", size=13, weight="w500", color=status),
-                            bgcolor=chip, border_radius=4, padding=ft.Padding.symmetric(horizontal=8, vertical=2)),
-                    ], spacing=2, tight=True, expand=True),
-                    ft.Text("06:00", size=25, weight="w500", color=strong),
-                ], vertical_alignment="center"),
-                bgcolor=ft.Colors.with_opacity(
-                    1 - widget_style_state["transparency"] / 100, "#1B2026" if dark else "#FFFFFF"),
-                border_radius=16, expand=1, margin=10, padding=ft.Padding.symmetric(horizontal=12, vertical=8),
-            ) for _ in range(2)], spacing=0, expand=True),
-        ], height=84)
+        """고른 바탕이 밝은 배경과 어두운 배경에서 어떻게 보이는지 보여준다. 글자색은 위젯과 같은 규칙으로 고른다."""
+        background = "#1B2026" if widget_style_state["dark"] else "#FFFFFF"
+        transparency = widget_style_state["transparency"]
+
+        def sample(wallpaper):
+            light = widget_light_text(background, transparency, wallpaper)
+            shadow = ft.BoxShadow(blur_radius=4, color="#CC000000", offset=ft.Offset(0, 1)) if light else None
+            def text(value, size, color, **kwargs):
+                return ft.Text(value, size=size, style=ft.TextStyle(color=color, shadow=shadow), **kwargs)
+            return ft.Container(
+                content=ft.Container(
+                    content=ft.Row([
+                        ft.Column([
+                            text("내일", 12, "#FFFFFF" if light else "#374151"),
+                            text("오전", 17, "#BAD8FF" if light else "#365D8F", weight="w500"),
+                        ], spacing=0, tight=True, expand=True),
+                        text("06:00", 25, "#FFFFFF" if light else "#111827", weight="w500"),
+                    ], vertical_alignment="center"),
+                    bgcolor=ft.Colors.with_opacity(1 - transparency / 100, background),
+                    border_radius=16, padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                ),
+                bgcolor=wallpaper, expand=1, padding=10,
+            )
+
+        return ft.Row([sample("#C9DCEB"), sample("#35424F")], spacing=0, height=84, vertical_alignment="stretch")
 
     async def save_widget_style():
         await page.shared_preferences.set(STORAGE_WIDGET_STYLE_KEY, json.dumps(widget_style_state))
@@ -2041,8 +2043,8 @@ async def main(page: ft.Page):
             ),
             ft.Text("바탕색", size=14, color="#1F2937"),
             ft.Row([color_button("흰색", False), color_button("검정", True)], spacing=8),
-            ft.Text("많이 투명하게 할 때는 밝은 배경 사진이면 흰색, 어두운 배경 사진이면 검정이 잘 보입니다. "
-                    "검정을 고르면 글자가 흰색이 됩니다.", size=11, color="#6B7280"),
+            ft.Text("글자색은 배경 사진의 밝기에 맞춰 자동으로 바뀝니다. "
+                    "배경 사진을 바꾼 뒤에는 앱을 한 번 열어 주세요.", size=11, color="#6B7280"),
         ]
 
     def device_calendar_summary():

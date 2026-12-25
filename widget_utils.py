@@ -15,6 +15,15 @@ def normalize_widget_style(value):
     return {"dark": value.get("dark") is True, "transparency": round(transparency / 10) * 10}
 
 
+def widget_light_text(background, transparency, wallpaper):
+    """WorkWidgetModel.kt의 useLightText와 같은 규칙. 설정의 미리보기에 쓴다."""
+    def brightness(color):
+        red, green, blue = (int(color[index:index + 2], 16) for index in (1, 3, 5))
+        return (0.299 * red + 0.587 * green + 0.114 * blue) / 255
+    through = transparency / 100
+    return brightness(background) * (1 - through) + brightness(wallpaper) * through < 0.62
+
+
 def _start_millis(work_date: date, start_time: str, timezone) -> int:
     try:
         hour, minute = (int(part) for part in start_time.split(":"))

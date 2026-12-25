@@ -18,31 +18,18 @@
         android:textColor="#374151"
         android:textSize="12dp" />
 
-    <FrameLayout
+    <TextView
+        android:id="@+id/work_widget_day_status"
         android:layout_width="match_parent"
-        android:layout_height="20dp">
-
-        <ImageView
-            android:id="@+id/work_widget_day_chip"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:importantForAccessibility="no"
-            android:scaleType="fitXY"
-            android:src="@drawable/work_widget_chip" />
-
-        <TextView
-            android:id="@+id/work_widget_day_status"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:ellipsize="end"
-            android:fontFamily="sans-serif-medium"
-            android:gravity="center"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:text=""
-            android:textColor="#365E8F"
-            android:textSize="12dp" />
-    </FrameLayout>
+        android:layout_height="20dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:text=""
+        android:textColor="#365E8F"
+        android:textSize="14dp" />
 
     <TextView
         android:id="@+id/work_widget_day_time"

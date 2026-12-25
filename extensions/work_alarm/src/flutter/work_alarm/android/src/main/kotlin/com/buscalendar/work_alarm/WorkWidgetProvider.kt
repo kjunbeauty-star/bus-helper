@@ -2,6 +2,7 @@ package com.buscalendar.work_alarm
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -17,31 +18,27 @@ import org.json.JSONObject
 
 /**
  * 설정에서 고른 위젯의 바탕색과 투명도(0~100, 100이면 바탕이 보이지 않는다).
- * 투명도는 바탕에만 쓴다. 글자와 근무 색 칸은 배경 사진에 묻히지 않게 늘 진하고 불투명하다.
+ * 투명도는 바탕에만 쓴다. 글자색은 배경 사진의 밝기에 맞춘다.
  */
-private class WidgetStyle(dark: Boolean, transparency: Int) {
+private class WidgetStyle(dark: Boolean, transparency: Int, wallpaper: List<Int>) {
     val background = if (dark) Color.parseColor("#1B2026") else Color.WHITE
     val backgroundAlpha = 255 * (100 - transparency.coerceIn(0, 100)) / 100
-    val strong = if (dark) Color.WHITE else Color.parseColor("#111827")
-    val soft = if (dark) Color.parseColor("#EEF1F4") else Color.parseColor("#374151")
-    val divider = if (dark) Color.parseColor("#66FFFFFF") else Color.parseColor("#33111827")
-    private val textTint = if (dark) Color.WHITE else Color.BLACK
-    private val textTintAmount = if (dark) 0.5f else 0.15f
-    private val chipAmount = if (dark) 0.3f else 0.12f
+    val lightText = useLightText(background, transparency, wallpaper)
+    val strong = if (lightText) Color.WHITE else Color.parseColor("#111827")
+    val soft = if (lightText) Color.WHITE else Color.parseColor("#374151")
+    val divider = if (lightText) Color.parseColor("#80FFFFFF") else Color.parseColor("#33111827")
 
-    /** 근무 글자색. 흰 바탕에서는 조금 어둡게, 검정 바탕에서는 밝게 한다. */
-    fun status(color: Int): Int = mix(color, textTint, textTintAmount)
-
-    /** 근무 색 칸. 바탕색에 근무 색을 조금 섞은 불투명한 색이다. */
-    fun chip(color: Int): Int = mix(background, color, chipAmount)
-
-    private fun mix(from: Int, to: Int, amount: Float): Int {
-        fun part(a: Int, b: Int) = (a + (b - a) * amount).toInt()
-        return Color.rgb(
-            part(Color.red(from), Color.red(to)),
-            part(Color.green(from), Color.green(to)),
-            part(Color.blue(from), Color.blue(to)),
-        )
+    /** 근무 글자색. 흰 글자일 때는 어두운 배경에서도 서로 구분되게 밝고 선명한 색으로 바꾼다. */
+    fun status(color: Int): Int {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        if (lightText) {
+            hsv[1] = hsv[1].coerceAtMost(0.27f)
+            hsv[2] = 1f
+        } else {
+            hsv[2] *= 0.85f
+        }
+        return Color.HSVToColor(hsv)
     }
 }
 
@@ -90,7 +87,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 val json = readData(context)
                 val model = readModel(json)
                 val style = json.optJSONObject("style").let {
-                    WidgetStyle(it?.optBoolean("dark") ?: false, it?.optInt("transparency") ?: 0)
+                    WidgetStyle(
+                        it?.optBoolean("dark") ?: false, it?.optInt("transparency") ?: 0, wallpaperColors(context),
+                    )
                 }
                 for (id in ids) {
                     manager.updateAppWidget(id, render(context, model, style, manager.getAppWidgetOptions(id)))
@@ -98,6 +97,19 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 scheduleRefresh(context, model.nextChangeAt)
             } catch (error: Exception) {
                 Log.e(TAG, "refresh failed", error)
+            }
+        }
+
+        /** 배경 사진의 대표 색 몇 가지. 권한이 필요 없다. 알 수 없으면 비어 있다. */
+        private fun wallpaperColors(context: Context): List<Int> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) return emptyList()
+            return try {
+                val colors = WallpaperManager.getInstance(context)
+                    .getWallpaperColors(WallpaperManager.FLAG_SYSTEM) ?: return emptyList()
+                listOfNotNull(colors.primaryColor, colors.secondaryColor, colors.tertiaryColor).map { it.toArgb() }
+            } catch (error: Exception) {
+                Log.w(TAG, "wallpaper colors unavailable", error)
+                emptyList()
             }
         }
 
@@ -130,7 +142,8 @@ class WorkWidgetProvider : AppWidgetProvider() {
         private fun render(
             context: Context, model: WorkWidgetModel, style: WidgetStyle, options: Bundle,
         ): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.work_widget)
+            val views = RemoteViews(
+                context.packageName, if (style.lightText) R.layout.work_widget_light_text else R.layout.work_widget)
             val next = model.next
             views.setInt(R.id.work_widget_background, "setColorFilter", style.background)
             views.setInt(R.id.work_widget_background, "setImageAlpha", style.backgroundAlpha)
@@ -176,20 +189,17 @@ class WorkWidgetProvider : AppWidgetProvider() {
         }
 
         private fun renderDay(context: Context, day: WidgetDay, style: WidgetStyle): RemoteViews {
-            val views = RemoteViews(context.packageName, R.layout.work_widget_day)
+            val views = RemoteViews(
+                context.packageName,
+                if (style.lightText) R.layout.work_widget_day_light_text else R.layout.work_widget_day,
+            )
             views.setTextViewText(
                 R.id.work_widget_day_date, "${day.date.substring(8, 10).toInt()} ${day.weekday}")
             views.setTextViewText(R.id.work_widget_day_status, day.status)
             views.setTextViewText(R.id.work_widget_day_time, day.start)
             views.setTextColor(R.id.work_widget_day_date, style.soft)
             views.setTextColor(R.id.work_widget_day_time, style.soft)
-            if (day.status.isEmpty()) {
-                views.setViewVisibility(R.id.work_widget_day_chip, View.INVISIBLE)
-            } else {
-                val color = parseColor(day.color)
-                views.setTextColor(R.id.work_widget_day_status, style.status(color))
-                views.setInt(R.id.work_widget_day_chip, "setColorFilter", style.chip(color))
-            }
+            views.setTextColor(R.id.work_widget_day_status, style.status(parseColor(day.color)))
             return views
         }
 
