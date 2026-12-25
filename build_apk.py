@@ -233,6 +233,11 @@ def main():
     local_python = ROOT / "build_env" / "Scripts" / "python.exe"
     python = local_python if local_python.exists() else Path(sys.executable)
     env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+    # AppData의 임시 폴더에서는 Java가 "Unable to establish loopback connection"으로
+    # 실패할 수 있어, 내부 연결에 쓰는 폴더만 프로젝트 안으로 바꾼다.
+    socket_dir = ROOT / "build" / "t"
+    socket_dir.mkdir(parents=True, exist_ok=True)
+    env["JAVA_TOOL_OPTIONS"] = f'{env.get("JAVA_TOOL_OPTIONS", "")} "-Djdk.net.unixdomain.tmpdir={socket_dir}"'.strip()
     result = subprocess.run([str(python), "-m", "flet_cli.cli", "build", "apk", "--yes", "--output", str(STAGING_DIR), *options], cwd=project, env=env)
     if result.returncode:
         print("\n[실패] 빌드가 완료되지 않았습니다.")
