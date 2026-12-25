@@ -3223,9 +3223,11 @@ async def main(page: ft.Page):
 
     def refresh_next_work():
         """달력 위에 다음 근무를 적는다. 입력된 근무가 없으면 사용법을 안내한다."""
+        # 웹(아이폰)에서는 알람이 울리지 않으므로 알람 시간을 적지 않는다.
+        settings = AlarmSettings() if page.web else AlarmSettings.from_dict(alarm_settings_state)
         line = next_work_line(
             get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES,
-            settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
+            settings=settings, timezone=KST, now=datetime.now(KST),
         )
         next_work_text.value = f"다음 근무  {line}" if line else "날짜를 눌러 근무를 입력하세요"
         next_work_text.size = fit_text_size(

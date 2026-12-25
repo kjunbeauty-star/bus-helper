@@ -174,6 +174,12 @@ class CalendarRegressionTests(unittest.TestCase):
         # 근무·휴무 수는 이번 달 날짜만 센다.
         self.assertIn("for d in range(1, days_in_month + 1)]", draw)
 
+    def test_web_never_promises_an_alarm(self):
+        source = Path("main.py").read_text(encoding="utf-8")
+        line = source.split("def refresh_next_work():")[1].split("def rebuild_interface")[0]
+        self.assertIn("AlarmSettings() if page.web else", line)
+        self.assertFalse(AlarmSettings().enabled)
+
     def test_reset_is_in_settings_and_saves_a_copy_first(self):
         source = Path("main.py").read_text(encoding="utf-8")
         guide = source.split("    guide_text = ft.Row([")[1].split("height=28)")[0]
