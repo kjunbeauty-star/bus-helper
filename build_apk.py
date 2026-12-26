@@ -35,6 +35,7 @@ GENERAL_SCHEDULE = {
     "APP_NOTICE": "※ 본 앱은 현직 버스기사가 만든 캘린더형 근무관리 앱입니다.",
     "DEPOT_ROUTES": {},
     "ROUTE_SCHEDULES": {},
+    "ROUTE_TRIPS": {},
 }
 # name이 다르면 안드로이드가 다른 앱으로 보아 회사용과 함께 설치할 수 있다.
 GENERAL_PYPROJECT = (

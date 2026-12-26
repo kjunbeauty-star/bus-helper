@@ -34,7 +34,7 @@ def _start_millis(work_date: date, start_time: str, timezone) -> int:
 
 
 def build_widget_data(*, get_day_info, work_statuses, status_color, settings, timezone, now, style=None,
-                      days=WIDGET_DAYS):
+                      get_trips=lambda key: [], days=WIDGET_DAYS):
     result = []
     for offset in range(days):
         work_date = now.date() + timedelta(days=offset)
@@ -55,6 +55,8 @@ def build_widget_data(*, get_day_info, work_statuses, status_color, settings, ti
             "order": order,
             "start": start,
             "start_at": _start_millis(work_date, start, timezone) if start else 0,
+            "trips": [{"time": trip, "at": _start_millis(work_date, trip, timezone)}
+                      for trip in (get_trips(work_date.isoformat()) if status in work_statuses else [])],
             "alarm": f"{datetime.fromtimestamp(alarms[0].trigger_at / 1000, timezone):%H:%M}" if alarms else "",
             "alarm_at": alarms[0].trigger_at if alarms else 0,
         })

@@ -62,12 +62,12 @@ class WidgetDataTests(unittest.TestCase):
         def shape(name):
             return [(node.tag, {key: value for key, value in node.attrib.items() if "shadow" not in key})
                     for node in ET.parse(RES / "layout" / name).iter()]
-        for name in ("work_widget", "work_widget_day"):
+        for name in ("work_widget", "work_widget_day", "trip_widget", "trip_widget_item"):
             self.assertEqual(shape(f"{name}.xml"), shape(f"{name}_light_text.xml"))
 
     def test_layouts_use_only_views_home_screens_accept(self):
         # RemoteViews가 모르는 View가 있으면 위젯 대신 오류 문구가 나온다.
-        for path in (RES / "layout").glob("work_widget*.xml"):
+        for path in (RES / "layout").glob("*_widget*.xml"):
             for node in ET.parse(path).iter():
                 self.assertIn(node.tag, {"LinearLayout", "FrameLayout", "TextView", "ImageView"}, path.name)
                 size = node.get(ANDROID + "textSize")

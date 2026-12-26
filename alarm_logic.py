@@ -8,6 +8,7 @@ from alarm_models import (
     AFTERNOON_SHIFT,
     EVENT_SHIFT,
     MORNING_SHIFT,
+    TRIP_SHIFT,
     AlarmEntry,
     AlarmSettings,
     ReconcilePlan,
@@ -19,6 +20,7 @@ STATUS_TO_SHIFT = {"오전": MORNING_SHIFT, "오후": AFTERNOON_SHIFT}
 SHIFT_CODE = {MORNING_SHIFT: 1, AFTERNOON_SHIFT: 2}
 # 안드로이드는 앱 하나에 알람을 500개까지만 예약해 준다. 가까운 것부터 여유 있게 자른다.
 MAX_ALARMS = 400
+TRIP_ALARM_DAYS = 30
 
 
 def build_alarm_id(work_date: date, shift: str) -> str:
@@ -247,6 +249,56 @@ def add_event_alarms(
             vibration_enabled=settings.vibration_enabled,
             memo=event["memo"] if single else "\n".join(lines),
         )
+    return [result[key] for key in sorted(result)][:MAX_ALARMS]
+
+
+def add_trip_alarms(
+    alarms: Iterable[AlarmEntry],
+    *,
+    get_day_info: Callable[[str], Mapping[str, Any]],
+    get_trips: Callable[[str], list[str]],
+    start_date: date,
+    settings: AlarmSettings,
+    timezone: tzinfo,
+    now: datetime,
+    days: int = TRIP_ALARM_DAYS,
+) -> list[AlarmEntry]:
+    """회차마다 출발 전 알람을 더한다. 근무 알람 사용 여부와 무관하고, 알람을 끈 날짜는 뺀다."""
+    now_ms = int(now.timestamp() * 1000)
+    result = {alarm.trigger_at: alarm for alarm in alarms}
+    for offset in range(days if settings.trip_offsets else 0):
+        work_date = start_date + timedelta(days=offset)
+        key = work_date.isoformat()
+        info = get_day_info(key)
+        if info.get("alarm_mode", "") == "off":
+            continue
+        trips = get_trips(key)
+        for number, departs in enumerate(trips, 1):
+            name = f"{number}회차" if len(trips) > 1 else "첫탕"
+            for minutes in settings.trip_offsets:
+                trigger_at = _trigger_millis(work_date, departs, timezone) - minutes * 60_000
+                if trigger_at <= now_ms:
+                    continue
+                line = f"{name} {departs} 출발 {minutes}분 전"
+                other = result.get(trigger_at)
+                if other is not None:  # 같은 시각의 근무·일정 알람에 합친다.
+                    result[trigger_at] = replace(
+                        other, message=f"{other.message} {line}", memo="\n".join(filter(None, [other.memo, line])))
+                    continue
+                result[trigger_at] = AlarmEntry(
+                    alarm_id=f"trip:{trigger_at}",
+                    # 일정 알람 번호(분 단위 시각)와 겹치지 않게 큰 수를 더한다. 32비트 정수 범위 안이다.
+                    request_code=1_000_000_000 + trigger_at // 60_000,
+                    date=key,
+                    shift=TRIP_SHIFT,
+                    status=str(info.get("status", "")),
+                    trigger_at=trigger_at,
+                    title=f"{name} {departs} 출발",
+                    message=f"{minutes}분 뒤 출발합니다.",
+                    sound_enabled=settings.sound_enabled,
+                    vibration_enabled=settings.vibration_enabled,
+                    first_trip=departs,
+                )
     return [result[key] for key in sorted(result)][:MAX_ALARMS]
 
 

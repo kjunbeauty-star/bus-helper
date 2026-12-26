@@ -33,7 +33,7 @@ from route_models import (
 )
 from route_schedule import (
     APP_NAME, APP_NOTICE, DEPOT_ROUTES, SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY, SERVICE_WEEKDAY,
-    company_fleet_count, default_service_for_day_type, lookup_schedule,
+    company_fleet_count, default_service_for_day_type, lookup_schedule, lookup_trips, refresh_company_times,
     service_for_date,
 )
 
@@ -50,7 +50,7 @@ from work_export import (
     CALENDAR_NAME, build_entries, change_count, export_window, normalize_export_settings,
     plan_changes, plan_delete_all,
 )
-from alarm_logic import add_event_alarms, build_desired_alarms, is_expired_date_alarm, next_work_line
+from alarm_logic import add_event_alarms, add_trip_alarms, build_desired_alarms, is_expired_date_alarm, next_work_line
 from alarm_models import AlarmSettings, SCHEMA_VERSION
 
 try:
@@ -59,7 +59,7 @@ except ImportError:
     WorkAlarmService = FixedTextScale = None
 
 from app_theme import (
-    AMBER, AMBER_PANEL, BG, BLUE, BLUE_BG, BORDER, CARD, COLUMN_LINE, DISABLED_BG, EVENT_BG, EVENT_TEXT, GOOGLE_BG,
+    AMBER, BG, BLUE, BLUE_BG, BORDER, CARD, COLUMN_LINE, DISABLED_BG, EVENT_BG, EVENT_TEXT, GOOGLE_BG,
     GOOGLE_TEXT, GREEN, GREEN_BG, LINE, PANEL, PURPLE, RED, RED_BG, ROW, SCRIM, SOFT_BG, TEAL, TEXT, TEXT_FAINT,
     TEXT_MID, TEXT_SOFT, THEME_LABELS, TODAY_BG, build_theme, normalize_theme_choice,
 )
@@ -224,12 +224,29 @@ WIDGET_STATUS_COLORS = {
 OFF_STATUSES = {"휴무", "월차", "연차", "휴가", "병가"}
 WORK_STATUSES = {"오전", "오후", "전일", "근무", "교육", "조퇴", "대체근무"}
 
+POPUP_HEIGHT, SHEET_ROW_HEIGHT = 418, 36  # 날짜 창의 높이와 창 안 한 줄의 높이
 SOFT_BUTTON = SOFT_BG  # 취소·닫기 같은 보조 버튼 바탕
 
 def flat_button(*args, **kwargs):
     """그림자 없는 납작한 버튼. 앱의 모든 버튼이 이 모양을 쓴다."""
     kwargs.setdefault("elevation", 0)
     return ft.ElevatedButton(*args, **kwargs)
+
+def sheet_row(title, *controls, **kwargs):
+    """날짜 창과 알람 설정 창의 한 줄. 이름은 왼쪽 끝, 값은 오른쪽 끝에 맞추고 아래에 옅은 선을 긋는다."""
+    name = ft.Text(title, size=13, color=TEXT_SOFT, no_wrap=True) if isinstance(title, str) else title
+    return ft.Container(
+        content=ft.Row([name, *controls], alignment="spaceBetween", vertical_alignment="center", spacing=8),
+        height=SHEET_ROW_HEIGHT, padding=ft.Padding.symmetric(horizontal=8),
+        border=ft.Border(bottom=ft.BorderSide(1, LINE)), **kwargs,
+    )
+
+def sheet_link(text, on_click, **kwargs):
+    """줄 오른쪽 끝에서 눌러 바꾸는 파란 글자."""
+    return ft.Container(
+        content=ft.Text(text, size=13, weight="w500", color=BLUE, no_wrap=True),
+        height=SHEET_ROW_HEIGHT, alignment=ft.Alignment.CENTER_RIGHT, on_click=on_click, **kwargs,
+    )
 
 def status_color(s):
     return STATUS_COLORS.get(s, TEXT_MID)
@@ -342,6 +359,7 @@ async def main(page: ft.Page):
     }
 
     USER_SCHEDULES = normalize_schedules(safe_json_load(saved_schedules, dict, {}))
+    refresh_company_times(USER_SCHEDULES, datetime.now(KST).strftime("%Y-%m-%d"))
     routes_state = normalize_routes_state(safe_json_load(saved_routes, dict, {}))
     if routes_state.get("selected_company") not in DEPOT_ROUTES:
         companies = {
@@ -848,10 +866,12 @@ async def main(page: ft.Page):
         alarm_master_switch.value = alarm_settings_state["enabled"]
         alarm_morning_switch.value = alarm_settings_state["morning_enabled"]
         alarm_afternoon_switch.value = alarm_settings_state["afternoon_enabled"]
+        trip_10_switch.value = alarm_settings_state["trip_10"]
+        trip_5_switch.value = alarm_settings_state["trip_5"]
         alarm_morning_time.value = alarm_settings_state["morning_time"]
         alarm_afternoon_time.value = alarm_settings_state["afternoon_time"]
         for control in (
-            alarm_master_switch, alarm_morning_switch, alarm_afternoon_switch,
+            alarm_master_switch, alarm_morning_switch, alarm_afternoon_switch, trip_10_switch, trip_5_switch,
             alarm_morning_time, alarm_afternoon_time, notification_permission_button,
             exact_alarm_permission_button, test_alarm_button, stop_alarm_button,
             full_screen_permission_button,
@@ -903,7 +923,7 @@ async def main(page: ft.Page):
             data = json.dumps(build_widget_data(
                 get_day_info=get_effective_day_info, work_statuses=WORK_STATUSES, status_color=widget_status_color,
                 settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=datetime.now(KST),
-                style=widget_style_state,
+                style=widget_style_state, get_trips=day_trips,
             ), ensure_ascii=False)
             await alarm_service.set_work_widget(data)
         except Exception as exc:
@@ -933,6 +953,10 @@ async def main(page: ft.Page):
             )
             alarms = add_event_alarms(
                 alarms, EVENT_LIST, start_date=now.date(),
+                settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=now,
+            )
+            alarms = add_trip_alarms(
+                alarms, get_day_info=get_effective_day_info, get_trips=day_trips, start_date=now.date(),
                 settings=AlarmSettings.from_dict(alarm_settings_state), timezone=KST, now=now,
             )
             snapshot = {
@@ -972,7 +996,7 @@ async def main(page: ft.Page):
         alarm_settings_summary_text.value = "사용 중" if alarm_settings_state["enabled"] else "사용 안 함"
         await save_alarm_settings()
         await reconcile_alarms(key)
-        if key == "enabled" and value and not alarm_runtime_state["notifications_granted"]:
+        if key in ("enabled", "trip_10", "trip_5") and value and not alarm_runtime_state["notifications_granted"]:
             alarm_runtime_state["message"] = "알림·정확한 알람·전체 화면 권한을 확인해 주세요."
             await request_notification_permission()
         if key == "enabled" and not value:
@@ -1061,58 +1085,51 @@ async def main(page: ft.Page):
         refresh_alarm_controls()
         page.update()
 
-    alarm_master_switch = ft.Switch(
-        label="알람 사용", value=alarm_settings_state["enabled"],
-        on_change=lambda e: page.run_task(update_alarm_option, "enabled", e.control.value),
-    )
-    alarm_morning_switch = ft.Switch(
-        label="사용", value=alarm_settings_state["morning_enabled"],
-        on_change=lambda e: page.run_task(update_alarm_option, "morning_enabled", e.control.value),
-    )
-    alarm_afternoon_switch = ft.Switch(
-        label="사용", value=alarm_settings_state["afternoon_enabled"],
-        on_change=lambda e: page.run_task(update_alarm_option, "afternoon_enabled", e.control.value),
-    )
-    alarm_morning_time = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-        label="시간-숫자만", value=alarm_settings_state["morning_time"], width=110,
-        dense=True, content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
-        text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
-        input_filter=ft.InputFilter(regex_string=r"[0-9]", allow=True), max_length=4,
-        counter="",
-        on_focus=edit_alarm_time,
-        on_blur=lambda e: page.run_task(update_alarm_time, "morning_time", e.control),
-        on_submit=lambda e: page.run_task(update_alarm_time, "morning_time", e.control),
-    )
-    alarm_afternoon_time = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-        label="시간-숫자만", value=alarm_settings_state["afternoon_time"], width=110,
-        dense=True, content_padding=ft.Padding.symmetric(horizontal=12, vertical=10),
-        text_size=13, keyboard_type=ft.KeyboardType.NUMBER,
-        input_filter=ft.InputFilter(regex_string=r"[0-9]", allow=True), max_length=4,
-        counter="",
-        on_focus=edit_alarm_time,
-        on_blur=lambda e: page.run_task(update_alarm_time, "afternoon_time", e.control),
-        on_submit=lambda e: page.run_task(update_alarm_time, "afternoon_time", e.control),
-    )
+    def alarm_switch(key):
+        # 스위치를 조금 줄이고 오른쪽 끝에 붙인다.
+        return ft.Switch(
+            value=alarm_settings_state[key], height=34,
+            scale=ft.Scale(0.8, alignment=ft.Alignment.CENTER_RIGHT),
+            on_change=lambda e: page.run_task(update_alarm_option, key, e.control.value),
+        )
+
+    def alarm_time_field(key):
+        return ft.TextField(
+            border=ft.InputBorder.NONE, color=BLUE,
+            value=alarm_settings_state[key], width=60, height=34, text_align="right",
+            dense=True, content_padding=ft.Padding.symmetric(vertical=6),
+            text_size=15, keyboard_type=ft.KeyboardType.NUMBER,
+            input_filter=ft.InputFilter(regex_string=r"[0-9]", allow=True), max_length=4,
+            counter="",
+            on_focus=edit_alarm_time,
+            on_blur=lambda e: page.run_task(update_alarm_time, key, e.control),
+            on_submit=lambda e: page.run_task(update_alarm_time, key, e.control),
+        )
+
+    alarm_master_switch = alarm_switch("enabled")
+    alarm_morning_switch, alarm_afternoon_switch = alarm_switch("morning_enabled"), alarm_switch("afternoon_enabled")
+    trip_10_switch, trip_5_switch = alarm_switch("trip_10"), alarm_switch("trip_5")
+    alarm_morning_time, alarm_afternoon_time = alarm_time_field("morning_time"), alarm_time_field("afternoon_time")
     notification_permission_button = ft.TextButton(
-        height=26, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)),
+        height=30, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=4, vertical=0)),
         content=ft.Text("허용 필요"), on_click=lambda e: page.run_task(request_notification_permission)
     )
     exact_alarm_permission_button = ft.TextButton(
-        height=26, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)),
+        height=30, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=4, vertical=0)),
         content=ft.Text("설정 필요"), on_click=lambda e: page.run_task(request_exact_alarm_permission)
     )
     full_screen_permission_button = ft.TextButton(
-        height=26, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=12, vertical=0)),
+        height=30, style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=4, vertical=0)),
         content=ft.Text("설정 필요"), on_click=lambda e: page.run_task(request_full_screen_permission)
     )
     test_alarm_button = flat_button(
-        content=ft.Text("켜기", size=12, no_wrap=True), bgcolor=BLUE_BG, color="white", width=64,
-        style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=ft.Padding.symmetric(horizontal=8, vertical=4)),
+        content=ft.Text("켜기", size=11, no_wrap=True), bgcolor=BLUE_BG, color="white", width=46, height=26,
+        style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
         on_click=lambda e: page.run_task(run_test_alarm),
     )
     stop_alarm_button = flat_button(
-        content=ft.Text("끄기", size=12, no_wrap=True), bgcolor=RED_BG, color="white", width=64,
-        style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=ft.Padding.symmetric(horizontal=8, vertical=4)),
+        content=ft.Text("끄기", size=11, no_wrap=True), bgcolor=RED_BG, color="white", width=46, height=26,
+        style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
         on_click=lambda e: page.run_task(stop_alarm_now),
     )
     alarm_last_sync_text = ft.Text("없음", size=12, weight="w500")
@@ -1127,32 +1144,31 @@ async def main(page: ft.Page):
 
     def open_alarm_settings_popup(e=None):
         refresh_alarm_controls()
+        trip_word = "첫탕" if IS_GENERAL else "회차마다"
         alarm_settings_popup_layer.content = make_full_width_sheet(
             ft.Column([
                 ft.Text("알람 설정", size=16, weight="w600", color=TEXT),
-                alarm_master_switch,
-                ft.Divider(height=1),
-                ft.Text("오전근무 기본 알람", size=13, weight="w500"),
-                ft.Row([alarm_morning_switch, alarm_morning_time], alignment="spaceBetween"),
-                ft.Text("오후근무 기본 알람", size=13, weight="w500"),
-                ft.Row([alarm_afternoon_switch, alarm_afternoon_time], alignment="spaceBetween"),
-                ft.Divider(height=1),
                 ft.Column([
-                    ft.Row([ft.Text("알림 권한", size=12), notification_permission_button], alignment="spaceBetween"),
-                    ft.Row([ft.Text("정확한 알람 권한", size=12), exact_alarm_permission_button], alignment="spaceBetween"),
-                    ft.Row([ft.Text("전체 화면 알람 권한", size=12), full_screen_permission_button], alignment="spaceBetween"),
-                ], spacing=0, tight=True),
-                ft.Row([
-                    ft.Text("테스트 알람", size=12),
-                    ft.Row([test_alarm_button, stop_alarm_button], spacing=6, tight=True),
-                ], alignment="spaceBetween"),
-                ft.Divider(height=1),
-                ft.Row([ft.Text("마지막 동기화", size=11, color=TEXT_SOFT), alarm_last_sync_text], alignment="spaceBetween"),
-                ft.Row([ft.Text("예약된 알람", size=11, color=TEXT_SOFT), alarm_reserved_count_text], alignment="spaceBetween"),
-                ft.Row([ft.Text("현재 울리는 알람", size=11, color=TEXT_SOFT), alarm_current_text], alignment="spaceBetween"),
+                    sheet_row("근무 알람 사용", alarm_master_switch),
+                    sheet_row("오전근무", ft.Row([alarm_morning_time, alarm_morning_switch], spacing=8, tight=True)),
+                    sheet_row("오후근무", ft.Row([alarm_afternoon_time, alarm_afternoon_switch], spacing=8, tight=True)),
+                    sheet_row(f"{trip_word} 출발 10분 전", trip_10_switch),
+                    sheet_row(f"{trip_word} 출발 5분 전", trip_5_switch),
+                    ft.Container(
+                        content=ft.Text("출발 알람은 잠깐 울리고 저절로 꺼집니다.", size=11, color=TEXT_SOFT),
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                    ),
+                    sheet_row("알림 권한", notification_permission_button),
+                    sheet_row("정확한 알람 권한", exact_alarm_permission_button),
+                    sheet_row("전체 화면 알람 권한", full_screen_permission_button),
+                    sheet_row("테스트 알람", ft.Row([test_alarm_button, stop_alarm_button], spacing=6, tight=True)),
+                    sheet_row("마지막 동기화", alarm_last_sync_text),
+                    sheet_row("예약된 알람", alarm_reserved_count_text),
+                    sheet_row("현재 울리는 알람", alarm_current_text),
+                ], spacing=0, tight=True, horizontal_alignment="stretch"),
                 alarm_message_text,
-                flat_button("닫기", bgcolor=SOFT_BG, color=TEXT, on_click=close_alarm_settings_popup),
-            ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=530,
+                flat_button("닫기", bgcolor=SOFT_BG, color=TEXT, height=40, on_click=close_alarm_settings_popup),
+            ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=562,
                horizontal_alignment="stretch"),
             top=45,
         )
@@ -2787,34 +2803,38 @@ async def main(page: ft.Page):
         "route_id": "", "route_number": "", "override": False,
         "service_type": "", "departure": "",
     }
-    date_route_text = ft.Text("노선 미지정", size=13, weight="w500", color=TEXT)
-    date_route_change_button = ft.TextButton(
-        content=ft.Text("노선 변경", size=12, weight="w500", no_wrap=True),
-        height=26,
-        style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=5)),
-        on_click=lambda e: open_date_route_picker(e),
-    )
-    date_route_compact_button = ft.TextButton(
-        content=ft.Text("노선 변경", size=12, weight="w500", no_wrap=True),
-        height=26,
-        style=ft.ButtonStyle(padding=ft.Padding.symmetric(horizontal=5)),
-        on_click=lambda e: open_date_route_picker(e),
-        visible=False,
-    )
-    date_route_row = ft.Row(
-        [date_route_text, date_route_change_button],
-        alignment="spaceBetween",
-        height=28,
-    )
+    date_route_text = ft.Text("노선 미지정", size=13, color=TEXT_SOFT)
+    date_route_change_button = sheet_link("노선 변경", lambda e: open_date_route_picker(e))
+    date_route_compact_button = sheet_link("노선 변경", lambda e: open_date_route_picker(e), visible=False)
+    date_route_row = sheet_row(date_route_text, date_route_change_button)
     date_first_trip_text = ft.Text(
         "첫탕 시간이 설정되지 않았습니다.", size=12, color=RED, expand=True
     )
-    date_first_trip_row = ft.Row(
-        [date_first_trip_text, date_route_compact_button],
-        alignment="spaceBetween",
-        vertical_alignment="center",
-        spacing=4,
-    )
+    date_first_trip_row = sheet_row(date_first_trip_text, date_route_compact_button)
+
+    trip_name_text = ft.Text("첫탕", size=13, color=TEXT_SOFT)
+    trip_departure_text = ft.Text("", size=12, color=TEXT_SOFT, expand=True)
+    trip_list = ft.Column(spacing=0, tight=True, visible=False)
+
+    def refresh_trip_list(status, order, service_type):
+        """순번을 고르면 1회차, 2회차…의 출발 시간을 한 줄씩 보여준다."""
+        hour, minute = selected_time_state["hour"], selected_time_state["minute"]
+        first = f"{hour:02d}:{minute:02d}" if hour is not None and minute is not None else ""
+        trips = lookup_trips(date_route_state["route_number"], service_type, status, order, first) if first else []
+        # 첫 줄은 시간을 눌러 바꿀 수 있는 1회차, 나머지 회차는 아래에 이어진다.
+        trip_name_text.value = "1회차" if len(trips) > 1 else "첫탕"
+        trip_departure_text.value = date_route_state["departure"] if first and not date_route_state["override"] else ""
+        trip_list.controls = [
+            sheet_row(f"{number}회차", ft.Text(time, size=15, weight="w500", color=TEXT))
+            for number, time in enumerate(trips[1:], 2)
+        ]
+        trip_list.visible = bool(trip_list.controls)
+        fit_popup_height()
+
+    def fit_popup_height():
+        """회차와 직접 입력 알람 줄이 늘어난 만큼 날짜 창을 키워 아래 버튼이 가려지지 않게 한다."""
+        extra_rows = len(trip_list.controls) + date_alarm_direct_row.visible
+        popup_scroll.height = POPUP_HEIGHT + extra_rows * SHEET_ROW_HEIGHT
 
     def selected_date_route():
         return find_route(routes_state, date_route_state["route_id"])
@@ -2845,7 +2865,7 @@ async def main(page: ft.Page):
             hour, minute = map(int, value.split(":"))
             selected_time_state["hour"], selected_time_state["minute"] = hour, minute
             hour_display_box.content.value, minute_display_box.content.value = f"{hour:02d}", f"{minute:02d}"
-            hour_display_box.content.color = minute_display_box.content.color = TEXT
+            hour_display_box.content.color = minute_display_box.content.color = BLUE
         else:
             selected_time_state["hour"] = selected_time_state["minute"] = None
             hour_display_box.content.value, minute_display_box.content.value = "시간", "분"
@@ -2909,6 +2929,7 @@ async def main(page: ft.Page):
             date_route_state["departure"] = ""
             date_first_trip_text.value = "첫탕 시간이 설정되지 않았습니다."
             date_first_trip_text.color = RED
+        refresh_trip_list(status, order, service_type)
 
     def select_date_route(route_id, continue_to_order=False):
         pending_status_state["edited"] = True
@@ -2919,7 +2940,7 @@ async def main(page: ft.Page):
         order = order_value_state["value"]
         if order and int(order) > (selected_route_fleet_count(route, day_type) or (MAX_FREE_ORDER if IS_GENERAL else 0)):
             order_value_state["value"] = ""
-            order_display_box.content.value, order_display_box.content.color = "순번", TEXT_SOFT
+            order_display_box.content.value, order_display_box.content.color = "선택", TEXT_SOFT
         route_settings_popup_layer.visible = False
         refresh_date_first_trip()
         if continue_to_order:
@@ -3009,21 +3030,21 @@ async def main(page: ft.Page):
         ], spacing=8, tight=True, horizontal_alignment="stretch"))
         route_settings_popup_layer.visible = True
         page.update()
-    memo_field = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
+    memo_field = ft.TextField(border=ft.InputBorder.NONE, text_align="right",
         cursor_width=1,
         expand=True,
-        hint_text="메모 (선택 입력)",
-        hint_style=ft.TextStyle(size=12, color=TEXT_FAINT),
-        height=36,
-        text_size=12,
+        hint_text="눌러서 입력",
+        hint_style=ft.TextStyle(size=13, color=TEXT_FAINT),
+        height=SHEET_ROW_HEIGHT,
+        text_size=13,
         dense=True,
-        content_padding=ft.Padding.symmetric(vertical=4, horizontal=10),
+        content_padding=ft.Padding.symmetric(vertical=8),
     )
     order_value_state = {"value": ""}
     date_alarm_state = {"mode": "", "offset": 0, "time": ""}
     date_alarm_display_state = {"selected": False}
     date_alarm_option_labels = {
-        "default": "터치하여 알람 설정",
+        "default": "눌러서 설정",
         "off": "이 날짜는 알람 사용 안 함",
         "relative_30": "첫탕 30분 전",
         "relative_60": "첫탕 1시간 전",
@@ -3053,8 +3074,9 @@ async def main(page: ft.Page):
             date_alarm_display_state["selected"] = True
         value = date_alarm_dropdown.value or "default"
         date_alarm_dropdown.error_text = None
-        date_alarm_direct_time.visible = value == "direct"
-        display_text = "터치하여 알람 설정"
+        date_alarm_direct_time.visible = date_alarm_direct_row.visible = value == "direct"
+        fit_popup_height()
+        display_text = "눌러서 설정"
         placeholder = value == "default"
 
         # Dropdown은 닫혀 있을 때 text보다 선택된 option 문구를 우선 표시하므로
@@ -3065,7 +3087,7 @@ async def main(page: ft.Page):
         if value.startswith("relative_"):
             if selected_time_state["hour"] is None or selected_time_state["minute"] is None:
                 date_alarm_dropdown.error_text = "첫탕 시간을 먼저 설정하세요."
-                display_text = "터치하여 알람 설정"
+                display_text = "눌러서 설정"
                 placeholder = True
             else:
                 offset = int(value.split("_", 1)[1])
@@ -3095,12 +3117,14 @@ async def main(page: ft.Page):
         date_alarm_dropdown.color = TEXT_FAINT if placeholder else TEXT
         page.update()
 
-    date_alarm_dropdown = ft.Dropdown(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-        value="default", text="터치하여 알람 설정", expand=True, height=36, text_size=12, dense=True,
+    date_alarm_dropdown = ft.Dropdown(border=ft.InputBorder.NONE, text_align="right",
+        # 화살표는 숨긴다. 그 자리(63)만큼 오른쪽, 10만큼 위로 옮겨 글자를 다른 줄과 맞춘다.
+        trailing_icon=ft.Icon(ft.Icons.ARROW_DROP_DOWN, color="transparent"), width=260, offset=ft.Offset(63 / 260, -10 / SHEET_ROW_HEIGHT),
+        value="default", text="눌러서 설정", height=SHEET_ROW_HEIGHT, text_size=13, dense=True,
         color=TEXT_FAINT,
-        content_padding=ft.Padding.symmetric(vertical=4, horizontal=10),
+        content_padding=ft.Padding.symmetric(vertical=4),
         options=[
-            ft.DropdownOption(key="default", text="터치하여 알람 설정"),
+            ft.DropdownOption(key="default", text="눌러서 설정"),
             ft.DropdownOption(key="off", text="이 날짜는 알람 사용 안 함"),
             ft.DropdownOption(key="relative_30", text="첫탕 30분 전"),
             ft.DropdownOption(key="relative_60", text="첫탕 1시간 전"),
@@ -3110,14 +3134,15 @@ async def main(page: ft.Page):
         ],
         on_select=update_date_alarm_ui,
     )
-    date_alarm_direct_time = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-        hint_text="직접 알람 시간 예: 0530", expand=True, height=36,
-        text_size=12, dense=True,
-        hint_style=ft.TextStyle(size=12, color=TEXT_FAINT),
-        content_padding=ft.Padding.symmetric(vertical=4, horizontal=10),
+    date_alarm_direct_time = ft.TextField(border=ft.InputBorder.NONE, text_align="right",
+        hint_text="예: 0530", expand=True, height=SHEET_ROW_HEIGHT,
+        text_size=13, dense=True,
+        hint_style=ft.TextStyle(size=13, color=TEXT_FAINT),
+        content_padding=ft.Padding.symmetric(vertical=8),
         keyboard_type=ft.KeyboardType.NUMBER, visible=False,
         on_change=update_direct_alarm_input,
     )
+    date_alarm_direct_row = sheet_row("알람 시간", date_alarm_direct_time, visible=False)
 
     def close_value_picker(e=None):
         value_picker_popup_layer.visible = False
@@ -3129,11 +3154,11 @@ async def main(page: ft.Page):
         if field == "hour":
             selected_time_state["hour"] = int(value) if value != "" else None
             hour_display_box.content.value = value if value != "" else "시간"
-            hour_display_box.content.color = TEXT if value != "" else TEXT_SOFT
+            hour_display_box.content.color = BLUE if value != "" else TEXT_SOFT
         elif field == "minute":
             selected_time_state["minute"] = int(value) if value != "" else None
             minute_display_box.content.value = value if value != "" else "분"
-            minute_display_box.content.color = TEXT if value != "" else TEXT_SOFT
+            minute_display_box.content.color = BLUE if value != "" else TEXT_SOFT
         elif field == "mangeun":
             key = f"{current['year']}_{current['month']}"
             MANGEUN_TARGETS[key] = int(value)
@@ -3145,8 +3170,8 @@ async def main(page: ft.Page):
             return
         else:
             order_value_state["value"] = value
-            order_display_box.content.value = f"{value}번" if value != "" else "순번"
-            order_display_box.content.color = TEXT if value != "" else TEXT_SOFT
+            order_display_box.content.value = f"{value}번" if value != "" else "선택"
+            order_display_box.content.color = BLUE if value != "" else TEXT_SOFT
             refresh_date_first_trip()
         value_picker_popup_layer.visible = False
         if field in ("hour", "minute"):
@@ -3192,9 +3217,16 @@ async def main(page: ft.Page):
         value_picker_popup_layer.visible = True
         page.update()
 
-    hour_display_box = ft.Container(content=ft.Text("시간", size=16, color=TEXT_SOFT), width=72, height=32, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("hour"))
-    minute_display_box = ft.Container(content=ft.Text("분", size=16, color=TEXT_SOFT), width=72, height=32, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("minute"))
-    order_display_box = ft.Container(content=ft.Text("순번", size=14, color=TEXT_SOFT), width=76, height=32, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("order"))
+    # 박스 대신 파란 글자로 눌러 바꿀 수 있음을 알린다. 시간과 분은 따로 누른다.
+    def value_link(text, field, width, alignment):
+        return ft.Container(
+            content=ft.Text(text, size=15, weight="w500", color=TEXT_SOFT, no_wrap=True),
+            width=width, height=SHEET_ROW_HEIGHT, alignment=alignment, on_click=lambda e: open_value_picker(field),
+        )
+
+    hour_display_box = value_link("시간", "hour", 56, ft.Alignment.CENTER_RIGHT)
+    minute_display_box = value_link("분", "minute", 19, ft.Alignment.CENTER_RIGHT)
+    order_display_box = value_link("선택", "order", 90, ft.Alignment.CENTER_RIGHT)
 
     mangeun_display_box = ft.Container(content=ft.Text("22", size=14, weight="w500", color=TEXT), width=62, height=36, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("mangeun"))
 
@@ -3403,18 +3435,31 @@ async def main(page: ft.Page):
         if (departure or not day_info.get("start_time") or status not in ("오전", "오후")
                 or day_info.get("start_time_override", False) is True):
             return departure
+        route_number, service = day_route_service(date_key, day_info)
+        schedule = lookup_schedule(route_number, service, status, day_info.get("order_no", ""))
+        return schedule.get("departure", "") if schedule else ""
+
+    def day_route_service(date_key, day_info):
+        """그날의 노선번호와 운행 구분(평일·토요일·공휴일). 노선을 모르면 빈 글자."""
         route_id, route_number = day_info.get("route_id", ""), day_info.get("route_number", "")
         route = find_route(routes_state, route_id) or find_route_by_number(routes_state, route_number)
         if route is None and not route_id and not route_number:
             route = default_route(routes_state)
         if route is None:
-            return ""
-        service = service_for_date(
+            return "", ""
+        return route["route_number"], service_for_date(
             route["route_number"], day_type_for_date(date_key, lambda key: bool(get_holiday_name(key))),
             day_info.get("service_type", ""),
         )
-        schedule = lookup_schedule(route["route_number"], service, status, day_info.get("order_no", ""))
-        return schedule.get("departure", "") if schedule else ""
+
+    def day_trips(date_key):
+        """그날의 회차 출발 시간. 알람과 위젯이 함께 쓴다. 첫탕을 정하지 않은 날은 비어 있다."""
+        info = get_effective_day_info(date_key)
+        start, status = str(info.get("start_time", "") or ""), info.get("status", "")
+        if not start or status not in WORK_STATUSES:
+            return []
+        route_number, service = day_route_service(date_key, info)
+        return lookup_trips(route_number, service, status, info.get("order_no", ""), start)
 
     def clear_expired_date_alarms(now=None):
         """Clear only expired per-date alarm overrides; preserve work data and memos."""
@@ -3682,7 +3727,7 @@ async def main(page: ft.Page):
     STATUS_OPTIONS = ["변경없음", "직접입력", "월차", "연차", "휴무", "오전", "오후", "교육", "휴가", "조퇴", "병가", "대체근무"]
     # edited: 팝업을 연 뒤 근무·노선·시간·순번 중 하나라도 직접 골랐는지 여부
     pending_status_state = {"value": "", "edited": False}
-    current_status_display = ft.Text("미설정", size=16, weight="w600", color=TEXT_SOFT)
+    current_status_display = ft.Text("미설정", size=15, weight="w600", color=TEXT_SOFT, expand=True)
     custom_status_field = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="근무 상태 직접입력", height=44, text_size=14)
 
     def close_status_picker(e=None):
@@ -3788,13 +3833,13 @@ async def main(page: ft.Page):
         current_status_display.value = f"현재설정: {existing_status}" if existing_status else "현재설정: 미설정"
         current_status_display.color = status_color(existing_status) if existing_status else TEXT_SOFT
         order_value_state["value"] = str(current_order) if current_order else ""
-        order_display_box.content.value = f"{current_order}번" if current_order else "순번"
-        order_display_box.content.color = TEXT if current_order else TEXT_SOFT
+        order_display_box.content.value = f"{current_order}번" if current_order else "선택"
+        order_display_box.content.color = BLUE if current_order else TEXT_SOFT
         if current_time and ":" in current_time:
             h, m = map(int, current_time.split(":"))
             selected_time_state["hour"], selected_time_state["minute"] = h, m
             hour_display_box.content.value, minute_display_box.content.value = f"{h:02d}", f"{m:02d}"
-            hour_display_box.content.color, minute_display_box.content.color = TEXT, TEXT
+            hour_display_box.content.color, minute_display_box.content.color = BLUE, BLUE
         else:
             selected_time_state["hour"], selected_time_state["minute"] = None, None
             hour_display_box.content.value, minute_display_box.content.value = "시간", "분"
@@ -3872,16 +3917,8 @@ async def main(page: ft.Page):
 
     # 📌 개인 일정 ----------------------------------------------------------
     event_view_state = {"view": "list"}
-    event_summary_text = ft.Text("", size=13, color=TEXT_SOFT, expand=True, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
-    event_summary_row = ft.Container(
-        content=ft.Row([
-            ft.Text("일정", size=13, weight="w500", color=AMBER),
-            event_summary_text,
-            ft.Icon(ft.Icons.CHEVRON_RIGHT, color=TEXT_SOFT, size=20),
-        ], spacing=8, vertical_alignment="center"),
-        height=36, padding=ft.Padding.symmetric(horizontal=10), bgcolor=AMBER_PANEL, border_radius=6,
-        border=ft.Border.all(1, ft.Colors.with_opacity(0.2, AMBER)), on_click=lambda e: open_event_popup(),
-    )
+    event_summary_text = ft.Text("", size=13, color=TEXT_FAINT, expand=True, text_align="right", no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
+    event_summary_row = sheet_row("일정", event_summary_text, on_click=lambda e: open_event_popup())
 
     def selected_events():
         return entries_on(date.fromisoformat(current["selected_date"]))
@@ -3894,7 +3931,7 @@ async def main(page: ft.Page):
             event_summary_text.color = TEXT
         else:
             event_summary_text.value = "눌러서 추가"
-            event_summary_text.color = TEXT_SOFT
+            event_summary_text.color = TEXT_FAINT
 
     def event_button(label, color, on_click, expand=1):
         return flat_button(
@@ -4113,41 +4150,30 @@ async def main(page: ft.Page):
 
     # [UI 개선] 키보드 표시 시 메모 입력란 가시성 및 알람 정보 배치 개선
     # 팝업 내부 스크롤뷰 레이아웃 구조체
-    popup_card = make_full_width_sheet(ft.Column([
+    popup_scroll = ft.Column([
             ft.Row([popup_date_title], alignment="center"),
-            event_summary_row,
-            ft.Row([current_status_display, flat_button(content=ft.Container(ft.Text("근무변경", size=13, weight="w500", color=TEXT), alignment=ft.Alignment.CENTER), bgcolor=SOFT_BG, height=36, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=ft.Padding.symmetric(horizontal=14)), on_click=open_status_picker)], alignment="spaceBetween"),
-            ft.Divider(height=1),
-            date_route_row,
-            date_first_trip_row,
-            ft.Row([
-                hour_display_box,
-                ft.Container(content=ft.Text(":", size=18, weight="w600", color=TEXT), width=24, alignment=ft.Alignment.CENTER),
-                minute_display_box,
-                ft.Container(width=24),
-                order_display_box,
-            ], alignment="center", spacing=0),
-            ft.Column(
-                [
-                    ft.Column(
-                        [
-                            ft.Row([date_alarm_dropdown], spacing=0),
-                            ft.Row([date_alarm_direct_time], spacing=0),
-                        ],
-                        spacing=1,
-                        horizontal_alignment="stretch",
-                    ),
-                    ft.Row([memo_field], spacing=0),
-                ],
-                spacing=4,
-                horizontal_alignment="stretch",
-            ),
+            ft.Column([
+                sheet_row(current_status_display, sheet_link("근무변경", open_status_picker)),
+                date_route_row,
+                date_first_trip_row,
+                sheet_row("순번", order_display_box),
+                sheet_row(trip_name_text, trip_departure_text, ft.Row([
+                    hour_display_box, ft.Text(":", size=15, weight="w500", color=TEXT_SOFT), minute_display_box,
+                ], spacing=1, tight=True, vertical_alignment="center")),
+                trip_list,
+                sheet_row("알람", date_alarm_dropdown),
+                date_alarm_direct_row,
+                event_summary_row,
+                sheet_row("메모", memo_field),
+            ], spacing=0, tight=True, horizontal_alignment="stretch"),
+            ft.Container(height=4),
             ft.Row([ft.Container(content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor=BLUE_BG, alignment=ft.Alignment(0, 0), width=145, height=36, border_radius=6, on_click=lambda e: select_status_and_save("저장"))], alignment="center"), ft.Divider(height=1, color="transparent"),
             ft.Row([ft.TextButton("선택취소(삭제)", on_click=lambda e: select_status_and_save("선택취소"), style=ft.ButtonStyle(color=RED)), ft.TextButton("닫기", on_click=lambda e: setattr(popup_layer, "visible", False) or page.update())], alignment="spaceBetween"),
             # 메모 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
             # 키보드 위까지 올릴 수 있는 스크롤 여백.
             ft.Container(height=180),
-        ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=372), top=12)
+        ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=POPUP_HEIGHT)
+    popup_card = make_full_width_sheet(popup_scroll, top=12)
 
     # 상단 내비게이션 바 (이전달 / 다음달 이동) 버튼 컴포넌트
     today_month_button = ft.TextButton(
@@ -4534,7 +4560,8 @@ async def main(page: ft.Page):
     async def sync_alarms_on_start():
         await reconcile_alarms("app_start")
         # 근무 알람을 켰거나 알람 있는 일정이 있을 때만 권한을 확인한다.
-        if alarm_settings_state["enabled"] or any(event["alarm"] != NO_ALARM for event in EVENT_LIST):
+        if (alarm_settings_state["enabled"] or alarm_settings_state["trip_10"] or alarm_settings_state["trip_5"]
+                or any(event["alarm"] != NO_ALARM for event in EVENT_LIST)):
             await warn_if_alarm_blocked()
         await run_auto_backup()
 

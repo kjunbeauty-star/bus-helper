@@ -1,0 +1,115 @@
+"""순번별 회차 시간표와 회차 알람 테스트: python -m unittest test_trips"""
+import re
+import unittest
+from datetime import date, datetime, timedelta, timezone
+
+from alarm_logic import add_trip_alarms, build_desired_alarms, build_reconcile_plan
+from alarm_models import TRIP_SHIFT, AlarmSettings
+from route_schedule import ROUTE_SCHEDULES, ROUTE_TRIPS, lookup_trips, refresh_company_times
+from widget_utils import build_widget_data
+
+KST = timezone(timedelta(hours=9))
+
+
+def minutes(value):
+    return int(value[:2]) * 60 + int(value[3:])
+
+
+class TripTableTests(unittest.TestCase):
+    def test_every_order_has_trips_that_start_with_the_first_trip(self):
+        for route, services in ROUTE_TRIPS.items():
+            self.assertEqual(set(services), set(ROUTE_SCHEDULES[route]), route)
+            for service, rows in services.items():
+                orders = ROUTE_SCHEDULES[route][service]["orders"]
+                self.assertEqual(len(rows), len(orders), (route, service))
+                for order, item in orders.items():
+                    whole = []
+                    for status, shift in (("오전", "morning"), ("오후", "afternoon")):
+                        trips = lookup_trips(route, service, status, order)
+                        self.assertEqual(trips[0], item[shift]["time"], (route, service, order, status))
+                        self.assertGreaterEqual(len(trips), 2)
+                        whole += trips
+                    for time in whole:
+                        self.assertRegex(time, r"^([01]\d|2[0-3]):[0-5]\d$")
+                    gaps = [minutes(b) - minutes(a) for a, b in zip(whole, whole[1:])]
+                    self.assertTrue(all(100 <= gap <= 345 for gap in gaps), (route, service, order, whole))
+
+    def test_route_75_matches_the_trip_count_on_the_timetable(self):
+        for service, total in (("weekday", 72), ("saturday", 57), ("sunday_holiday", 50)):
+            self.assertEqual(sum(len(re.findall(r"\d\d:\d\d", row)) for row in ROUTE_TRIPS["75"][service]), total)
+
+    def test_known_days(self):
+        self.assertEqual(lookup_trips("76번", "weekday", "오전", "1"), ["04:55", "07:45", "10:55"])
+        self.assertEqual(lookup_trips("76", "sunday_holiday", "오후", 5), ["13:40", "16:55", "20:00"])
+        self.assertEqual(lookup_trips("12", "weekday", "오전", "10"), ["05:00", "08:00"])
+        self.assertEqual(lookup_trips("30", "saturday", "오후", "16"), ["12:10", "17:25"])
+
+    def test_edited_first_trip_and_missing_tables(self):
+        self.assertEqual(lookup_trips("76", "weekday", "오전", "1", "05:10"), ["05:10", "07:45", "10:55"])
+        self.assertEqual(lookup_trips("76", "weekday", "오전", "1", "08:00"), ["08:00", "10:55"])
+        self.assertEqual(lookup_trips("77", "weekday", "오전", "1", "04:50"), ["04:50"])
+        self.assertEqual(lookup_trips("76", "weekday", "오전", "", "05:00"), ["05:00"])
+        self.assertEqual(lookup_trips("76", "weekday", "오전", "99"), [])
+        self.assertEqual(lookup_trips("76", "weekday", "휴무", "1"), [])
+
+    def test_saved_days_follow_a_changed_timetable(self):
+        day = dict(route_number="76", service_type="weekday", status="오후", order_no="1", start_time="14:15")
+        days = {"2026-12-24": dict(day), "2026-12-28": dict(day), "2026-12-29": dict(day, start_time_override=True)}
+        self.assertEqual(refresh_company_times(days, "2026-12-26"), 1)
+        self.assertEqual([info["start_time"] for info in days.values()], ["14:15", "14:20", "14:15"])
+
+
+class TripAlarmTests(unittest.TestCase):
+    now = datetime(2026, 12, 28, 5, 42, tzinfo=KST)
+
+    def build(self, info, trips, base=(), **settings):
+        key = "2026-12-28"
+        return add_trip_alarms(
+            base, get_day_info=lambda day: info if day == key else {}, get_trips=lambda day: trips if day == key else [],
+            start_date=date(2026, 12, 28), settings=AlarmSettings(**settings), timezone=KST, now=self.now)
+
+    def times(self, alarms):
+        return [f"{datetime.fromtimestamp(alarm.trigger_at / 1000, KST):%H:%M}" for alarm in alarms]
+
+    def test_each_trip_rings_and_past_ones_are_left_out(self):
+        trips = ["05:50", "08:50", "11:50"]
+        alarms = self.build({"status": "오전"}, trips, trip_10=True, trip_5=True)
+        self.assertEqual(self.times(alarms), ["05:45", "08:40", "08:45", "11:40", "11:45"])
+        self.assertEqual({alarm.shift for alarm in alarms}, {TRIP_SHIFT})
+        self.assertEqual((alarms[1].title, alarms[1].message), ("2회차 08:50 출발", "10분 뒤 출발합니다."))
+        self.assertEqual(len({alarm.request_code for alarm in alarms}), 5)
+        self.assertTrue(all(alarm.request_code < 2 ** 31 for alarm in alarms))
+        self.assertEqual(self.times(self.build({"status": "오전"}, trips, trip_5=True)), ["05:45", "08:45", "11:45"])
+
+    def test_off_by_default_and_on_days_without_alarm(self):
+        self.assertEqual(self.build({"status": "오전"}, ["08:50"]), [])
+        self.assertEqual(self.build({"status": "오전", "alarm_mode": "off"}, ["08:50"], trip_5=True), [])
+        self.assertEqual(AlarmSettings.from_dict({"trip_5": True}).trip_offsets, (5,))
+        self.assertEqual(AlarmSettings.from_dict(AlarmSettings(trip_10=True).to_dict()).trip_offsets, (10,))
+
+    def test_same_minute_joins_the_work_alarm(self):
+        info = {"status": "오전", "alarm_mode": "direct", "alarm_time": "08:45"}
+        work = build_desired_alarms(
+            start_date=date(2026, 12, 28), get_day_info=lambda day: info, days=1,
+            settings=AlarmSettings(enabled=True), timezone=KST, now=self.now)
+        alarms = self.build(info, ["08:50"], work, trip_5=True)
+        self.assertEqual(len(alarms), 1)
+        self.assertEqual(alarms[0].shift, "morning")
+        self.assertIn("첫탕 08:50 출발 5분 전", alarms[0].message)
+
+    def test_turning_off_cancels_every_trip_alarm(self):
+        on = self.build({"status": "오전"}, ["08:50", "11:50"], trip_5=True)
+        self.assertEqual(len(build_reconcile_plan([], on).cancel), 2)
+
+    def test_widget_gets_trips_only_for_work_days(self):
+        infos = {"2026-12-28": {"status": "오전", "start_time": "05:50"}, "2026-12-29": {"status": "휴무"}}
+        data = build_widget_data(
+            get_day_info=lambda key: infos.get(key, {}), work_statuses={"오전"}, status_color=lambda s: "#3F6EA8",
+            settings=AlarmSettings(), timezone=KST, now=self.now, get_trips=lambda key: ["05:50", "08:50"])
+        self.assertEqual([len(day["trips"]) for day in data["days"][:3]], [2, 0, 0])
+        self.assertEqual(data["days"][0]["trips"][1], {
+            "time": "08:50", "at": int(datetime(2026, 12, 28, 8, 50, tzinfo=KST).timestamp() * 1000)})
+
+
+if __name__ == "__main__":
+    unittest.main()

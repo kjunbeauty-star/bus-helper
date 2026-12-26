@@ -140,7 +140,7 @@ class CalendarRegressionTests(unittest.TestCase):
                 page=NS(run_task=lambda *a: None, update=lambda: None),
                 save_all_to_client_storage=None, rebuild_interface=lambda: None,
                 refresh_date_first_trip=lambda **k: None, update_date_alarm_ui=lambda: None,
-                TEXT="on_surface", TEXT_SOFT="on_surface_variant",
+                TEXT="on_surface", TEXT_SOFT="on_surface_variant", BLUE="primary",
             )
             handler("apply_value_selection", scope)(field, "20")
             self.assertEqual(state["edited"], expected, field)

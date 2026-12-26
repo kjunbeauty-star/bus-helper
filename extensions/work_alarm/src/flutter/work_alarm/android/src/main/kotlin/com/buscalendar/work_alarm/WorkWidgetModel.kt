@@ -15,7 +15,10 @@ internal data class WidgetDay(
     val startAt: Long,
     val alarm: String,
     val alarmAt: Long,
+    val trips: List<WidgetTrip> = emptyList(),
 )
+
+internal data class WidgetTrip(val time: String, val at: Long)
 
 /**
  * 바탕 너머로 비치는 배경 사진까지 섞어 흰 글자가 나은지 고른다. 배경 사진에 어두운 곳이 있으면
@@ -47,6 +50,27 @@ internal class WorkWidgetModel(
     /** 앱을 오래 열지 않아 넘겨받은 근무가 바닥났다. */
     val outdated: Boolean = upcoming.isEmpty()
 
+    /** 오늘 날짜의 자료. 근무가 없어도 있고, 앱을 오래 열지 않았으면 없다. */
+    val todayWork: WidgetDay? = days.firstOrNull { it.date == today }
+
+    /** 아직 출발하지 않은 첫 회차의 자리(0부터). 다 돌았으면 -1. */
+    val nextTrip: Int = todayWork?.trips?.indexOfFirst { it.at > now } ?: -1
+
+    val todayTitle: String
+        get() = todayWork?.let { "오늘 ${shortDate(it.date)} (${it.weekday})" } ?: ""
+
+    /** 회차 대신 보여줄 안내. 보여줄 회차가 있으면 빈 글자. */
+    val tripMessage: String
+        get() {
+            val day = todayWork ?: return "눌러서 앱을 열면 회차가 나옵니다"
+            return when {
+                day.trips.isNotEmpty() -> ""
+                day.status.isEmpty() -> "오늘은 입력된 근무가 없습니다"
+                !day.work -> "오늘은 ${day.status}입니다"
+                else -> "순번을 넣으면 회차 시간이 나옵니다"
+            }
+        }
+
     fun following(count: Int): List<WidgetDay> =
         (if (next == null) upcoming else upcoming.filter { it.date > next.date }).take(count)
 
@@ -74,11 +98,11 @@ internal class WorkWidgetModel(
             }
         }
 
-    /** 위젯 내용이 바뀌는 다음 시각: 근무 시작, 알람, 자정 가운데 가장 빠른 것. */
+    /** 위젯 내용이 바뀌는 다음 시각: 근무 시작, 알람, 오늘 회차, 자정 가운데 가장 빠른 것. */
     val nextChangeAt: Long
         get() {
             val midnight = ((now + KST_OFFSET) / DAY + 1) * DAY - KST_OFFSET
-            return listOfNotNull(next?.startAt, next?.alarmAt, midnight).filter { it > now }.min()
+            return (listOfNotNull(next?.startAt, next?.alarmAt, midnight) + todayWork?.trips.orEmpty().map { it.at }).filter { it > now }.min()
         }
 
     companion object {

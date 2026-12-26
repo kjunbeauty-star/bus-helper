@@ -2,4 +2,6 @@
 <resources>
     <string name="work_widget_name">다음 근무</string>
     <string name="work_widget_description">다음 근무와 앞으로의 근무를 보여줍니다. 한 줄로 줄이면 다음 근무만 나옵니다.</string>
+    <string name="trip_widget_name">오늘 회차</string>
+    <string name="trip_widget_description">오늘 근무의 회차별 출발 시간을 보여줍니다. 다음 회차는 색으로 표시합니다.</string>
 </resources>

@@ -42,6 +42,18 @@ private class WidgetStyle(dark: Boolean, transparency: Int, wallpaper: List<Int>
     }
 }
 
+/** "오늘 회차" 위젯. 그리는 일과 새로고침은 다음 근무 위젯과 함께 한다. */
+class TripWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        WorkWidgetProvider.refresh(context)
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context, manager: AppWidgetManager, id: Int, options: Bundle,
+    ) = WorkWidgetProvider.refresh(context)
+
+    override fun onDisabled(context: Context) = WorkWidgetProvider.refresh(context)
+}
+
 /** 홈 화면 위젯. 앱이 넘겨 둔 근무 자료만 읽으므로 앱이 꺼져 있어도 그린다. */
 class WorkWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -57,9 +69,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
         context: Context, manager: AppWidgetManager, id: Int, options: Bundle,
     ) = refresh(context)
 
-    override fun onDisabled(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(refreshIntent(context))
-    }
+    override fun onDisabled(context: Context) = refresh(context)
 
     companion object {
         private const val ACTION_REFRESH = "com.buscalendar.work_alarm.WIDGET_REFRESH"
@@ -83,7 +93,11 @@ class WorkWidgetProvider : AppWidgetProvider() {
             try {
                 val manager = AppWidgetManager.getInstance(context) ?: return
                 val ids = manager.getAppWidgetIds(ComponentName(context, WorkWidgetProvider::class.java))
-                if (ids.isEmpty()) return
+                val tripIds = manager.getAppWidgetIds(ComponentName(context, TripWidgetProvider::class.java))
+                if (ids.isEmpty() && tripIds.isEmpty()) {
+                    context.getSystemService(AlarmManager::class.java).cancel(refreshIntent(context))
+                    return
+                }
                 val json = readData(context)
                 val model = readModel(json)
                 val style = json.optJSONObject("style").let {
@@ -93,6 +107,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 }
                 for (id in ids) {
                     manager.updateAppWidget(id, render(context, model, style, manager.getAppWidgetOptions(id)))
+                }
+                for (id in tripIds) {
+                    manager.updateAppWidget(id, renderTrips(context, model, style, manager.getAppWidgetOptions(id)))
                 }
                 scheduleRefresh(context, model.nextChangeAt)
             } catch (error: Exception) {
@@ -134,6 +151,12 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     startAt = item.optLong("start_at"),
                     alarm = item.optString("alarm"),
                     alarmAt = item.optLong("alarm_at"),
+                    trips = item.optJSONArray("trips").let { trips ->
+                        (0 until (trips?.length() ?: 0)).map {
+                            val trip = trips!!.getJSONObject(it)
+                            WidgetTrip(trip.optString("time"), trip.optLong("at"))
+                        }
+                    },
                 )
             }
             return WorkWidgetModel(days, json.optBoolean("alarms_enabled"), System.currentTimeMillis())
@@ -176,17 +199,68 @@ class WorkWidgetProvider : AppWidgetProvider() {
             views.removeAllViews(R.id.work_widget_days)
             following.forEach { views.addView(R.id.work_widget_days, renderDay(context, it, style)) }
 
-            context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
-                views.setOnClickPendingIntent(
-                    R.id.work_widget_root,
-                    PendingIntent.getActivity(
-                        context, 0, launch,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    ),
-                )
-            }
+            openAppOnClick(context, views, R.id.work_widget_root)
             return views
         }
+
+        private fun openAppOnClick(context: Context, views: RemoteViews, root: Int) {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+            views.setOnClickPendingIntent(
+                root,
+                PendingIntent.getActivity(
+                    context, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+
+        private fun renderTrips(
+            context: Context, model: WorkWidgetModel, style: WidgetStyle, options: Bundle,
+        ): RemoteViews {
+            val views = RemoteViews(
+                context.packageName, if (style.lightText) R.layout.trip_widget_light_text else R.layout.trip_widget)
+            views.setInt(R.id.trip_widget_background, "setColorFilter", style.background)
+            views.setInt(R.id.trip_widget_background, "setImageAlpha", style.backgroundAlpha)
+            for (id in listOf(R.id.trip_widget_date, R.id.trip_widget_order, R.id.trip_widget_message)) {
+                views.setTextColor(id, style.soft)
+            }
+            val message = model.tripMessage
+            val day = model.todayWork
+            val hasTrips = message.isEmpty() && day != null
+            // 한 줄로 낮게 줄이면 제목을 빼고 회차만 남긴다. 0이면 아직 모르는 것이다.
+            val low = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) in 1 until 72
+            views.setViewVisibility(R.id.trip_widget_title, if (hasTrips && !low) View.VISIBLE else View.GONE)
+            views.setViewVisibility(R.id.trip_widget_trips, if (hasTrips) View.VISIBLE else View.GONE)
+            showText(views, R.id.trip_widget_message, message)
+            views.removeAllViews(R.id.trip_widget_trips)
+            if (hasTrips) {
+                val color = style.status(parseColor(day!!.color))
+                views.setTextViewText(R.id.trip_widget_date, model.todayTitle)
+                views.setTextViewText(R.id.trip_widget_status, day.status)
+                views.setTextColor(R.id.trip_widget_status, color)
+                views.setTextViewText(R.id.trip_widget_order, if (day.order.isEmpty()) "" else "${day.order}번")
+                day.trips.forEachIndexed { index, trip ->
+                    val item = RemoteViews(
+                        context.packageName,
+                        if (style.lightText) R.layout.trip_widget_item_light_text else R.layout.trip_widget_item,
+                    )
+                    // 이미 출발한 회차는 흐리게, 다음 회차는 근무 색으로 보여준다.
+                    val gone = trip.at <= System.currentTimeMillis()
+                    val next = index == model.nextTrip
+                    item.setTextViewText(R.id.trip_widget_item_name, "${index + 1}회차")
+                    item.setTextViewText(R.id.trip_widget_item_time, trip.time)
+                    item.setTextColor(
+                        R.id.trip_widget_item_name, if (next) color else if (gone) faded(style.soft) else style.soft)
+                    item.setTextColor(
+                        R.id.trip_widget_item_time, if (next) color else if (gone) faded(style.strong) else style.strong)
+                    views.addView(R.id.trip_widget_trips, item)
+                }
+            }
+            openAppOnClick(context, views, R.id.trip_widget_root)
+            return views
+        }
+
+        private fun faded(color: Int): Int =
+            Color.argb(120, Color.red(color), Color.green(color), Color.blue(color))
 
         private fun renderDay(context: Context, day: WidgetDay, style: WidgetStyle): RemoteViews {
             val views = RemoteViews(

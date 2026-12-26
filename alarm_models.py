@@ -8,7 +8,8 @@ SCHEMA_VERSION = 1
 MORNING_SHIFT = "morning"
 AFTERNOON_SHIFT = "afternoon"
 EVENT_SHIFT = "event"  # 근무가 아닌 개인 일정 알람
-VALID_SHIFTS = {MORNING_SHIFT, AFTERNOON_SHIFT, EVENT_SHIFT}
+TRIP_SHIFT = "trip"  # 회차 출발 전 알람. 잠깐 울리고 저절로 꺼진다.
+VALID_SHIFTS = {MORNING_SHIFT, AFTERNOON_SHIFT, EVENT_SHIFT, TRIP_SHIFT}
 
 
 def _validate_time(value: str) -> str:
@@ -32,6 +33,12 @@ class AlarmSettings:
     afternoon_time: str = "12:30"
     sound_enabled: bool = True
     vibration_enabled: bool = True
+    trip_10: bool = False
+    trip_5: bool = False
+
+    @property
+    def trip_offsets(self) -> tuple[int, ...]:
+        return tuple(minutes for minutes, on in ((10, self.trip_10), (5, self.trip_5)) if on)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "morning_time", _validate_time(self.morning_time))
@@ -46,6 +53,8 @@ class AlarmSettings:
             "afternoon_time": self.afternoon_time,
             "sound_enabled": self.sound_enabled,
             "vibration_enabled": self.vibration_enabled,
+            "trip_10": self.trip_10,
+            "trip_5": self.trip_5,
         }
 
     @classmethod
@@ -61,6 +70,8 @@ class AlarmSettings:
             afternoon_time=value.get("afternoon_time") if isinstance(value.get("afternoon_time"), str) else defaults.afternoon_time,
             sound_enabled=value.get("sound_enabled") if isinstance(value.get("sound_enabled"), bool) else defaults.sound_enabled,
             vibration_enabled=value.get("vibration_enabled") if isinstance(value.get("vibration_enabled"), bool) else defaults.vibration_enabled,
+            trip_10=value.get("trip_10") is True,
+            trip_5=value.get("trip_5") is True,
         )
 
 

@@ -1,7 +1,7 @@
 [tool.flet]
 product = "버스캘린더"
 artifact = "BusCalendar_MJSE_V2"
-build_number = 46
+build_number = 47
 dev_packages = { work-alarm = "extensions/work_alarm" }
 
 # APK에 넣지 않을 파일. 이름이 정확히 일치해야 하며 *.py 같은 묶음 표기는 지원되지 않는다.
@@ -43,7 +43,7 @@ exclude = [
     "test_pattern_utils.py",
     "test_route_models.py",
     "test_route_schedule.py",
-    "test_widget_utils.py", "test_app_theme.py",
+    "test_widget_utils.py", "test_app_theme.py", "test_trips.py",
     "test_work_alarm_android_stage3.py",
     "test_work_alarm_android_stage4.py",
     "test_work_alarm_android_stage5.py",
@@ -51,6 +51,16 @@ exclude = [
     "test_work_export.py",
     "verification",
     "미추홀제물포첫탕시간표.xlsx",
+    "~$미추홀제물포첫탕시간표.xlsx",
+    "12번(26년3월3일시행).xlsx",
+    "~$12번(26년3월3일시행).xlsx",
+    "30번전체시간표_일요일공휴일.png",
+    "30번전체시간표_토요일.png",
+    "30번전체시간표_평일.png",
+    "75번전체시간표.png",
+    "76번평일전체시간표.png",
+    "76번평일전체시간표.xlsx",
+    "~$76번평일전체시간표.xlsx",
     "버스기사도우미_기획서_v0.8.docx",
     "버스기사도우미_기획서_v0.8.pdf",
     "버스기사도우미_기획서_v0.8.txt",
