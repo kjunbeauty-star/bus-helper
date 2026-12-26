@@ -11,9 +11,10 @@ from data_utils import normalize_contacts, normalize_input_data, normalize_sched
 from event_utils import normalize_events
 from pattern_utils import normalize_pattern_state
 from route_models import normalize_routes_state
+from route_schedule import normalize_trip_times
 
 BACKUP_FORMAT = "buscalendar-backup"
-BACKUP_VERSION = 2  # 2: 개인 일정(events) 추가
+BACKUP_VERSION = 3  # 2: 개인 일정(events), 3: 직접 바꾼 회차 시간(trip_times) 추가
 MAX_BACKUP_BYTES = 10 * 1024 * 1024
 
 SECTION_TYPES = {
@@ -28,6 +29,7 @@ SECTION_TYPES = {
     "alarm_settings": dict,
     "join_date": str,
     "events": list,
+    "trip_times": dict,
 }
 
 
@@ -72,6 +74,7 @@ def normalize_backup_data(data):
         "alarm_settings": alarm_settings,
         "join_date": join_date,
         "events": normalize_events(data["events"]),
+        "trip_times": normalize_trip_times(data["trip_times"]),
     }
 
 
@@ -86,10 +89,10 @@ def build_backup(data, created_at, app_version=None):
     return json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8")
 
 
-def parse_backup(raw, current_events=()):
+def parse_backup(raw, current_events=(), current_trip_times=None):
     """(정리된 데이터, 만든 시각)을 돌려준다. 하나라도 이상하면 아무것도 돌려주지 않는다.
 
-    일정 기능이 생기기 전 백업이면 current_events(지금 일정)를 그대로 남긴다.
+    일정이나 회차 시간 바꾸기가 생기기 전 백업이면 지금 것(current_…)을 그대로 남긴다.
     """
     if not raw:
         raise BackupError("파일을 읽을 수 없습니다.")
@@ -109,6 +112,8 @@ def parse_backup(raw, current_events=()):
     data = payload.get("data")
     if version == 1 and isinstance(data, dict):
         data = {**data, "events": list(current_events)}
+    if version < 3 and isinstance(data, dict):
+        data = {**data, "trip_times": dict(current_trip_times or {})}
     # 빠진 항목을 빈 값으로 채우면 기존 데이터가 조용히 지워지므로 거부한다.
     if not isinstance(data, dict) or any(
         not isinstance(data.get(name), kind) for name, kind in SECTION_TYPES.items()

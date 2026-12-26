@@ -33,6 +33,7 @@ def sample():
         "join_date": "2020-05-01",
         "events": [make_event(event_id="e1", title="병원", start="20261223", time="1400",
                               repeat="weekly", alarm=30, exdates=["2026-12-30"])],
+        "trip_times": {"76|weekday|오전|3": ["05:50", "08:55", "11:50"]},
     })
 
 
@@ -75,12 +76,18 @@ class BackupFileTests(unittest.TestCase):
     def test_backup_made_before_events_keeps_current_events(self):
         raw = json.loads(build_backup(sample(), NOW))
         raw["version"] = 1
-        del raw["data"]["events"]
+        del raw["data"]["events"], raw["data"]["trip_times"]
         old = json.dumps(raw).encode()
-        self.assertEqual(parse_backup(old)[0], {**sample(), "events": []})
-        current = sample()["events"]
-        self.assertEqual(parse_backup(old, current)[0], sample())
+        self.assertEqual(parse_backup(old)[0], {**sample(), "events": [], "trip_times": {}})
+        current, trips = sample()["events"], sample()["trip_times"]
+        self.assertEqual(parse_backup(old, current, trips)[0], sample())
         self.assertIsNot(parse_backup(old, current)[0]["events"], current)
+
+    def test_backup_made_before_trip_times_keeps_current_ones(self):
+        raw = json.loads(build_backup(sample(), NOW))
+        raw["version"] = 2
+        del raw["data"]["trip_times"]
+        self.assertEqual(parse_backup(json.dumps(raw).encode(), [], sample()["trip_times"])[0], sample())
 
     def test_newer_backup_asks_for_update(self):
         raw = json.loads(build_backup(sample(), NOW))
@@ -123,7 +130,7 @@ class RestoreFlowTests(unittest.TestCase):
             MANGEUN_TARGETS=start["mangeun_targets"], pattern_state=start["work_pattern"],
             routes_state=start["routes"], input_data_state=start["input_data"],
             alarm_settings_state=start["alarm_settings"], PHONEBOOK_LIST=start["phonebook"],
-            EMERGENCY_LIST=start["emergency"], EVENT_LIST=start["events"], join_date_state={"value": ""},
+            EMERGENCY_LIST=start["emergency"], EVENT_LIST=start["events"], TRIP_TIMES=start["trip_times"], join_date_state={"value": ""},
             join_date_message=NS(value=""), restore_undo_state={"value": ""},
             reconcile_alarms=noop, rebuild_settings_view=lambda: None, rebuild_interface=lambda: None,
             messages=[],
@@ -134,7 +141,7 @@ class RestoreFlowTests(unittest.TestCase):
             if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "").startswith("STORAGE_"):
                 exec(compile(ast.Module([node], []), "main.py", "exec"), scope)
         names = {"collect_backup_data", "apply_backup_data", "store_backup_data", "remember_before_change", "run_restore",
-                 "save_all_to_client_storage", "save_routes", "save_alarm_settings", "save_events"}
+                 "save_all_to_client_storage", "save_routes", "save_alarm_settings", "save_events", "save_trip_times"}
         nodes = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in names]
         self.assertEqual(len(nodes), len(names))
         exec(compile(ast.Module(nodes, []), "main.py", "exec"), scope)
@@ -149,6 +156,7 @@ class RestoreFlowTests(unittest.TestCase):
         self.assertEqual(json.loads(store["bus_helper_routes"]), sample()["routes"])
         self.assertEqual(store["bus_helper_join_date"], "2020-05-01")
         self.assertEqual(json.loads(store["bus_helper_events"]), sample()["events"])
+        self.assertEqual(json.loads(store["bus_helper_trip_times"]), sample()["trip_times"])
 
         undo, _ = parse_backup(store["bus_helper_before_restore"].encode())
         asyncio.run(scope["run_restore"](scope["collect_backup_data"](), undo, True))
@@ -158,7 +166,7 @@ class RestoreFlowTests(unittest.TestCase):
         self.assertEqual(scope["messages"], ["복원 완료", "되돌리기 완료"])
 
     def test_write_failure_keeps_previous_data(self):
-        for step in range(1, 13):
+        for step in range(1, 14):
             with self.subTest(step=step):
                 scope, store = self.make_scope(fail_on_write=step)
                 before = scope["collect_backup_data"]()

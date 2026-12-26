@@ -34,8 +34,8 @@ from route_models import (
 )
 from route_schedule import (
     APP_NAME, APP_NOTICE, DEPOT_ROUTES, SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY, SERVICE_WEEKDAY,
-    company_fleet_count, default_service_for_day_type, lookup_schedule, lookup_trips, refresh_company_times,
-    service_for_date,
+    company_fleet_count, default_service_for_day_type, lookup_schedule, lookup_trips, normalize_trip_times,
+    refresh_company_times, service_for_date, trip_key, valid_trips, MAX_TRIPS,
 )
 
 from event_utils import (
@@ -127,6 +127,7 @@ STORAGE_RESTORE_UNDO_KEY = "bus_helper_before_restore"
 STORAGE_AUTO_BACKUP_KEY = "bus_helper_auto_backup"
 STORAGE_WIDGET_STYLE_KEY = "bus_helper_widget_style"
 STORAGE_THEME_KEY = "bus_helper_theme"
+STORAGE_TRIP_TIMES_KEY = "bus_helper_trip_times"
 HOLIDAY_UPDATE_URL = os.environ.get(
     "HOLIDAY_UPDATE_URL", "https://bus-helper.onrender.com/api/holidays"
 )
@@ -357,7 +358,10 @@ async def main(page: ft.Page):
     }
 
     USER_SCHEDULES = normalize_schedules(safe_json_load(saved_schedules, dict, {}))
-    refresh_company_times(USER_SCHEDULES, datetime.now(KST).strftime("%Y-%m-%d"))
+    # 계속 적용하려고 직접 바꾼 회차 시간. 웹에서는 여러 사람이 한 서버를 쓰므로 화면마다 따로 둔다.
+    TRIP_TIMES = normalize_trip_times(
+        safe_json_load(await page.shared_preferences.get(STORAGE_TRIP_TIMES_KEY), dict, {}))
+    refresh_company_times(USER_SCHEDULES, datetime.now(KST).strftime("%Y-%m-%d"), TRIP_TIMES)
     routes_state = normalize_routes_state(safe_json_load(saved_routes, dict, {}))
     if routes_state.get("selected_company") not in DEPOT_ROUTES:
         companies = {
@@ -401,6 +405,9 @@ async def main(page: ft.Page):
             events_on(EVENT_LIST, day) + device_calendar_state["days"].get(day.isoformat(), []),
             key=lambda event: (event["time"], event["title"]),
         )
+
+    async def save_trip_times():
+        await page.shared_preferences.set(STORAGE_TRIP_TIMES_KEY, json.dumps(TRIP_TIMES, ensure_ascii=False))
 
     async def save_routes():
         await page.shared_preferences.set(STORAGE_ROUTES_KEY, json.dumps(routes_state, ensure_ascii=False))
@@ -1384,7 +1391,7 @@ async def main(page: ft.Page):
             elif info.get("start_time_override") is not True:
                 company_item = lookup_schedule(
                     replacement["route_number"], service_type,
-                    info.get("status", ""), order,
+                    info.get("status", ""), order, TRIP_TIMES,
                 )
                 info["service_type"] = service_type
                 info["start_time"] = company_item["time"] if company_item else first_trip_time(
@@ -1588,7 +1595,10 @@ async def main(page: ft.Page):
                 continue
             day_type = day_type_for_date(date_key, lambda key: bool(get_holiday_name(key)))
             info["route_number"] = draft["route_number"]
-            info["start_time"] = first_trip_time(draft, day_type, info.get("status", ""), info.get("order_no", ""))
+            status, order = info.get("status", ""), info.get("order_no", "")
+            service_type = service_for_date(draft["route_number"], day_type, info.get("service_type", ""))
+            changed = TRIP_TIMES.get(trip_key(draft["route_number"], service_type, status, order))
+            info["start_time"] = changed[0] if changed else first_trip_time(draft, day_type, status, order)
         sync_input_route_from_default()
         page.run_task(save_routes)
         page.run_task(save_all_to_client_storage)
@@ -1699,6 +1709,7 @@ async def main(page: ft.Page):
             "alarm_settings": alarm_settings_state,
             "join_date": join_date_state["value"],
             "events": EVENT_LIST,
+            "trip_times": TRIP_TIMES,
         })
 
     def apply_backup_data(data):
@@ -1707,7 +1718,7 @@ async def main(page: ft.Page):
             (USER_SCHEDULES, "schedules"), (DATE_MEMOS, "memos"),
             (MANGEUN_TARGETS, "mangeun_targets"), (pattern_state, "work_pattern"),
             (routes_state, "routes"), (input_data_state, "input_data"),
-            (alarm_settings_state, "alarm_settings"),
+            (alarm_settings_state, "alarm_settings"), (TRIP_TIMES, "trip_times"),
         ):
             target.clear()
             target.update(data[name])
@@ -1722,6 +1733,7 @@ async def main(page: ft.Page):
         await save_routes()
         await save_alarm_settings()
         await save_events()
+        await save_trip_times()
         if join_date_state["value"]:
             await page.shared_preferences.set(STORAGE_JOIN_DATE_KEY, join_date_state["value"])
         else:
@@ -1834,7 +1846,7 @@ async def main(page: ft.Page):
             if not files:
                 return
             before = collect_backup_data()
-            data, created_at = parse_backup(files[0].bytes, before["events"])
+            data, created_at = parse_backup(files[0].bytes, before["events"], before["trip_times"])
         except BackupError as exc:
             show_backup_message("복원할 수 없습니다", str(exc))
             return
@@ -1848,7 +1860,7 @@ async def main(page: ft.Page):
     def ask_undo_restore(e=None):
         try:
             before = collect_backup_data()
-            data, _ = parse_backup(restore_undo_state["value"].encode("utf-8"), before["events"])
+            data, _ = parse_backup(restore_undo_state["value"].encode("utf-8"), before["events"], before["trip_times"])
         except BackupError as exc:
             show_backup_message("되돌릴 수 없습니다", str(exc))
             return
@@ -2758,7 +2770,7 @@ async def main(page: ft.Page):
     # 달력 날짜 클릭 시 튀어나오는 첫탕 근무등록 팝업창 세팅들
     popup_date_title = ft.Text("", size=16, weight="w600", color=TEXT, text_align="center")
     date_route_state = {
-        "route_id": "", "route_number": "", "override": False,
+        "route_id": "", "route_number": "", "override": False, "trip_times": [],
         "service_type": "", "departure": "",
     }
     date_route_text = ft.Text("노선 미지정", size=13, color=TEXT_SOFT)
@@ -2770,29 +2782,34 @@ async def main(page: ft.Page):
     )
     date_first_trip_row = sheet_row(date_first_trip_text, date_route_compact_button)
 
-    trip_name_text = ft.Text("첫탕", size=13, color=TEXT_SOFT)
-    trip_departure_text = ft.Text("", size=12, color=TEXT_SOFT, expand=True)
-    # 숫자만 있으면 바꿀 수 있는 값인지 알기 어려워 앞에 안내를 붙인다.
     order_hint_text = ft.Text("눌러서 변경", size=11, color=TEXT_FAINT, expand=True, text_align="right")
-    trip_hint_text = ft.Text("눌러서 변경", size=11, color=TEXT_FAINT, no_wrap=True)
-    trip_list = ft.Column(spacing=0, tight=True, visible=False)
+    trip_edit_link = sheet_link("시간 수정", lambda e: open_trip_editor(e))
+    trip_edit_row = sheet_row("출발 시간", trip_edit_link, on_click=lambda e: open_trip_editor(e))
+    trip_list = ft.Column(spacing=0, tight=True)
 
-    def refresh_trip_list(status, order, service_type):
-        """순번을 고르면 1회차, 2회차…의 출발 시간을 한 줄씩 보여준다."""
+    def current_trips():
+        """날짜 창에 보이는 회차 시간. 이 날짜만 고친 시간이 있으면 그것을 쓴다."""
         hour, minute = selected_time_state["hour"], selected_time_state["minute"]
-        first = f"{hour:02d}:{minute:02d}" if hour is not None and minute is not None else ""
-        trips = lookup_trips(date_route_state["route_number"], service_type, status, order, first) if first else []
-        # 첫 줄은 시간을 눌러 바꿀 수 있는 1회차, 나머지 회차는 아래에 이어진다.
+        if hour is None or minute is None:
+            return []
+        return date_route_state["trip_times"] or lookup_trips(
+            date_route_state["route_number"], date_route_state["service_type"], pending_status_state["value"],
+            order_value_state["value"], f"{hour:02d}:{minute:02d}", TRIP_TIMES)
+
+    def refresh_trip_list(order):
+        """순번을 고르면 1회차, 2회차…의 출발 시간을 한 줄씩 보여준다. 고치는 것은 시간 수정 창에서 한다."""
+        trips = current_trips()
         order_hint_text.value = "눌러서 변경" if order else ""
         order_display_box.content.size = 15 if order else 13
-        trip_hint_text.value = "눌러서 변경" if first else "눌러서 입력"
-        trip_name_text.value = "1회차" if len(trips) > 1 else "첫탕"
-        trip_departure_text.value = date_route_state["departure"] if first and not date_route_state["override"] else ""
+        trip_edit_link.content.value = "시간 수정" if trips else "시간 입력"
+        departure = "" if date_route_state["override"] else date_route_state["departure"]
         trip_list.controls = [
-            sheet_row(f"{number}회차", ft.Text(time, size=15, weight="w500", color=TEXT))
-            for number, time in enumerate(trips[1:], 2)
+            sheet_row(
+                f"{number}회차" if len(trips) > 1 else "첫탕",
+                ft.Text(departure if number == 1 else "", size=12, color=TEXT_SOFT, expand=True),
+                ft.Text(time, size=15, weight="w500", color=TEXT),
+            ) for number, time in enumerate(trips, 1)
         ]
-        trip_list.visible = bool(trip_list.controls)
         fit_popup_height()
 
     def fit_popup_height():
@@ -2808,7 +2825,7 @@ async def main(page: ft.Page):
         service_type = service_for_date(
             route_number, day_type, date_route_state.get("service_type", "")
         )
-        company_item = lookup_schedule(route_number, service_type, status, order_no)
+        company_item = lookup_schedule(route_number, service_type, status, order_no, TRIP_TIMES)
         if company_item:
             return company_item, service_type
         manual_time = first_trip_time(route, day_type, status, order_no)
@@ -2828,12 +2845,8 @@ async def main(page: ft.Page):
         if value and ":" in value:
             hour, minute = map(int, value.split(":"))
             selected_time_state["hour"], selected_time_state["minute"] = hour, minute
-            hour_display_box.content.value, minute_display_box.content.value = f"{hour:02d}", f"{minute:02d}"
-            hour_display_box.content.color = minute_display_box.content.color = BLUE
         else:
             selected_time_state["hour"] = selected_time_state["minute"] = None
-            hour_display_box.content.value, minute_display_box.content.value = "시간", "분"
-            hour_display_box.content.color = minute_display_box.content.color = TEXT_SOFT
 
     def refresh_date_first_trip(reset_override=True):
         route = selected_date_route()
@@ -2864,13 +2877,15 @@ async def main(page: ft.Page):
         # 범용에서 직접 넣은 시간은 자동으로 채울 시간이 있을 때만 바꾼다. 순번을 골라도 지워지지 않는다.
         keep_typed_time = IS_GENERAL and date_route_state["override"] and not automatic and status != "휴무"
         if reset_override and not keep_typed_time:
-            date_route_state["override"] = False
+            date_route_state["override"], date_route_state["trip_times"] = False, []
         if automatic and not date_route_state["override"]:
             set_time_controls(automatic)
             date_route_state["departure"] = automatic_departure
             departure_summary = f" / 출발: {automatic_departure}" if automatic_departure else ""
-            date_first_trip_text.value = f"자동 첫탕: {automatic}{departure_summary}"
-            date_first_trip_text.color = GREEN
+            changed = trip_key(date_route_state["route_number"], service_type, status, order) in TRIP_TIMES
+            date_first_trip_text.value = (
+                f"바꾼 시간 계속 적용: {automatic}" if changed else f"자동 첫탕: {automatic}{departure_summary}")
+            date_first_trip_text.color = AMBER if changed else GREEN
         elif date_route_state["override"]:
             # 시/분을 따로 선택하므로 한쪽만 선택된 동안에도 먼저 선택한 값을 유지한다.
             hour, minute = selected_time_state["hour"], selected_time_state["minute"]
@@ -2893,7 +2908,7 @@ async def main(page: ft.Page):
             date_route_state["departure"] = ""
             date_first_trip_text.value = "첫탕 시간이 설정되지 않았습니다."
             date_first_trip_text.color = RED
-        refresh_trip_list(status, order, service_type)
+        refresh_trip_list(order)
 
     def select_date_route(route_id, continue_to_order=False):
         pending_status_state["edited"] = True
@@ -3107,15 +3122,7 @@ async def main(page: ft.Page):
     def apply_value_selection(field, value):
         if field != "mangeun":
             pending_status_state["edited"] = True
-        if field == "hour":
-            selected_time_state["hour"] = int(value) if value != "" else None
-            hour_display_box.content.value = value if value != "" else "시간"
-            hour_display_box.content.color = BLUE if value != "" else TEXT_SOFT
-        elif field == "minute":
-            selected_time_state["minute"] = int(value) if value != "" else None
-            minute_display_box.content.value = value if value != "" else "분"
-            minute_display_box.content.color = BLUE if value != "" else TEXT_SOFT
-        elif field == "mangeun":
+        if field == "mangeun":
             key = f"{current['year']}_{current['month']}"
             MANGEUN_TARGETS[key] = int(value)
             mangeun_display_box.content.value = value
@@ -3130,18 +3137,11 @@ async def main(page: ft.Page):
             order_display_box.content.color = BLUE if value != "" else TEXT_FAINT
             refresh_date_first_trip()
         value_picker_popup_layer.visible = False
-        if field in ("hour", "minute"):
-            date_route_state["override"] = True
-            refresh_date_first_trip(reset_override=False)
-            update_date_alarm_ui()
+        update_date_alarm_ui()
         page.update()
 
     def open_value_picker(field, route_already_selected=False):
-        if field == "hour":
-            title, items = "시간 선택", [(f"{i:02d}", f"{i:02d}") for i in range(24)]
-        elif field == "minute":
-            title, items = "분 선택", [(f"{i:02d}", f"{i:02d}") for i in range(60)]
-        elif field == "mangeun":
+        if field == "mangeun":
             title, items = "만근 기준 선택", [(str(i), str(i)) for i in range(15, 27)]
         else:
             if len(routes_state["routes"]) > 1 and not route_already_selected:
@@ -3173,15 +3173,13 @@ async def main(page: ft.Page):
         value_picker_popup_layer.visible = True
         page.update()
 
-    # 박스 대신 파란 글자로 눌러 바꿀 수 있음을 알린다. 시간과 분은 따로 누른다.
+    # 박스 대신 파란 글자로 눌러 바꿀 수 있음을 알린다.
     def value_link(text, field, width, alignment):
         return ft.Container(
             content=ft.Text(text, size=15, weight="w500", color=TEXT_SOFT, no_wrap=True),
             width=width, height=SHEET_ROW_HEIGHT, alignment=alignment, on_click=lambda e: open_value_picker(field),
         )
 
-    hour_display_box = value_link("시간", "hour", None, ft.Alignment.CENTER_RIGHT)
-    minute_display_box = value_link("분", "minute", None, ft.Alignment.CENTER_RIGHT)
     order_display_box = value_link("눌러서 선택", "order", None, ft.Alignment.CENTER_RIGHT)
 
     mangeun_display_box = ft.Container(content=ft.Text("22", size=14, weight="w500", color=TEXT), width=62, height=36, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("mangeun"))
@@ -3288,7 +3286,7 @@ async def main(page: ft.Page):
             content_padding=ft.Padding.symmetric(vertical=8), keyboard_type=keyboard,
         )
 
-    def show_form(title, rows, on_save, on_delete=None):
+    def show_form(title, rows, on_save, on_delete=None, delete_label="삭제"):
         """차량 정보와 연락처 수정 창. 날짜 창과 같은 줄, 같은 단추를 쓴다."""
         info_dialog.content = ft.Container(width=400, content=ft.Column([
             ft.Row([ft.Text(title, size=16, weight="w600", color=TEXT)], alignment="center"),
@@ -3299,11 +3297,140 @@ async def main(page: ft.Page):
                 alignment=ft.Alignment.CENTER, width=145, height=36, border_radius=6, on_click=on_save,
             )], alignment="center"),
             ft.Row([
-                ft.TextButton("삭제", on_click=on_delete, style=ft.ButtonStyle(color=RED)) if on_delete else ft.Container(),
+                ft.TextButton(delete_label, on_click=on_delete, style=ft.ButtonStyle(color=RED)) if on_delete else ft.Container(),
                 ft.TextButton("닫기", on_click=lambda e: page.pop_dialog()),
             ], alignment="spaceBetween"),
-        ], spacing=8, tight=True))
+        ], spacing=8, tight=True, scroll=ft.ScrollMode.AUTO))
         page.show_dialog(info_dialog)
+
+    def sync_trip_days(key):
+        """계속 적용하는 시간이 바뀌면 오늘부터 저장된 같은 근무의 첫탕도 맞춘다. 날짜만 따로 고친 날은 그대로 둔다."""
+        today_key = datetime.now(KST).strftime("%Y-%m-%d")
+        for date_key, info in USER_SCHEDULES.items():
+            if date_key < today_key or info.get("start_time_override") is True:
+                continue
+            route_number, service = day_route_service(date_key, info)
+            status, order = info.get("status", ""), info.get("order_no", "")
+            if trip_key(route_number, service, status, order) != key:
+                continue
+            item = lookup_schedule(route_number, service, status, order, TRIP_TIMES)
+            info["start_time"] = item["time"] if item else first_trip_time(
+                find_route(routes_state, info.get("route_id", "")) or find_route_by_number(routes_state, route_number),
+                day_type_for_date(date_key, lambda day: bool(get_holiday_name(day))), status, order)
+
+    def open_trip_editor(e=None):
+        """회차 시간을 한꺼번에 고치는 창. 이 날짜만 바꿀지, 같은 근무에 계속 적용할지 고른다."""
+        status, order = pending_status_state["value"], order_value_state["value"]
+        if status not in WORK_STATUSES:
+            open_status_picker(e)
+            return
+        route_number, service = date_route_state["route_number"], date_route_state["service_type"]
+        key = trip_key(route_number, service, status, order)
+        only_today = bool(date_route_state["override"])
+        choice = {"always": False}
+        fields = []
+        rows, error_text = ft.Column(spacing=0, tight=True, horizontal_alignment="stretch"), ft.Text("", size=12, color=RED)
+
+        def clean_time(e):
+            digits = "".join(ch for ch in (e.control.value or "") if ch.isdigit())[:4]
+            e.control.value = f"{digits[:2]}:{digits[2:]}" if len(digits) == 4 else digits
+            page.update()
+
+        def add_trip(value=""):
+            field = form_field(value, "예: 0530", ft.KeyboardType.NUMBER)
+            field.on_change = clean_time
+            fields.append(field)
+            rows.controls.append(sheet_row(f"{len(fields)}회차", field))
+            add_row.visible = len(fields) < MAX_TRIPS
+
+        def add_empty_trip(e):
+            add_trip()
+            page.update()
+
+        add_row = sheet_row("회차 추가", sheet_link("추가", add_empty_trip), on_click=add_empty_trip)
+        for time in current_trips() or [""]:
+            add_trip(time)
+
+        def choice_row(title, always):
+            icon = ft.Icon(ft.Icons.RADIO_BUTTON_UNCHECKED, size=20)
+            return icon, sheet_row(ft.Text(title, size=13, color=TEXT if key or not always else TEXT_FAINT), icon,
+                                   on_click=lambda e: choose(always))
+
+        def choose(always):
+            if always and not key:
+                return
+            choice["always"] = always
+            draw_choice()
+            page.update()
+
+        def draw_choice():
+            for icon, always in ((today_icon, False), (always_icon, True)):
+                picked = choice["always"] == always
+                icon.icon = ft.Icons.RADIO_BUTTON_CHECKED if picked else ft.Icons.RADIO_BUTTON_UNCHECKED
+                icon.color = BLUE if picked else TEXT_FAINT
+            day_name = {SERVICE_WEEKDAY: "평일", SERVICE_SATURDAY: "토요일", SERVICE_SUNDAY_HOLIDAY: "일요일(공휴일)"}.get(service, "")
+            choice_text.value = (
+                "노선과 순번을 고르면 계속 적용할 수 있습니다." if not key
+                else f"{route_number}번 {day_name} {status} {order}번 근무에 오늘부터 계속 적용합니다." if choice["always"]
+                else f"{current['selected_date']} 하루만 바꿉니다."
+            )
+
+        today_icon, today_row = choice_row("이 날짜만 (임시)", False)
+        always_icon, always_row = choice_row("계속 적용 (영구)", True)
+        choice_text = ft.Text("", size=11, color=TEXT_SOFT)
+        draw_choice()
+
+        def finish(times, override):
+            """바뀐 시간을 날짜 창에 넣고 그날 근무와 함께 저장한다."""
+            page.pop_dialog()
+            pending_status_state["edited"] = True
+            date_route_state["override"] = override
+            date_route_state["trip_times"] = times if override else []
+            if override:
+                set_time_controls(times[0])
+            refresh_date_first_trip(reset_override=False)
+            update_date_alarm_ui()
+            select_status_and_save("저장")
+
+        def save(e):
+            try:
+                times = [parse_direct_alarm_time(field.value) for field in fields if (field.value or "").strip()]
+            except ValueError:
+                error_text.value = "시간은 숫자 4자리로 넣어 주세요. 예: 0530"
+                page.update()
+                return
+            if not valid_trips(times):
+                error_text.value = "앞 회차보다 늦은 시간을 넣어 주세요." if times else "시간을 하나 이상 넣어 주세요."
+                page.update()
+                return
+            if choice["always"]:
+                if lookup_trips(route_number, service, status, order) == times:
+                    TRIP_TIMES.pop(key, None)  # 회사 시간표와 같으면 바꾼 것이 아니다.
+                else:
+                    TRIP_TIMES[key] = times
+                sync_trip_days(key)
+                page.run_task(save_trip_times)
+            finish(times, not choice["always"])
+
+        def undo(e):
+            if not only_today:
+                TRIP_TIMES.pop(key, None)
+                sync_trip_days(key)
+                page.run_task(save_trip_times)
+            finish([], False)
+
+        show_form("출발 시간 수정", [
+            rows, add_row,
+            ft.Container(
+                content=ft.Text("운행하지 않는 회차는 칸을 비우면 빠집니다.", size=11, color=TEXT_SOFT),
+                padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+            ),
+            today_row, always_row,
+            ft.Container(
+                content=ft.Column([choice_text, error_text], spacing=2, tight=True),
+                padding=ft.Padding.only(left=8, right=8, top=6),
+            ),
+        ], save, undo if only_today or key in TRIP_TIMES else None, "원래 시간으로")
 
     def driver_picker_row(name_field, phone_field):
         def pick_driver(contact):
@@ -3410,7 +3537,7 @@ async def main(page: ft.Page):
                 or day_info.get("start_time_override", False) is True):
             return departure
         route_number, service = day_route_service(date_key, day_info)
-        schedule = lookup_schedule(route_number, service, status, day_info.get("order_no", ""))
+        schedule = lookup_schedule(route_number, service, status, day_info.get("order_no", ""), TRIP_TIMES)
         return schedule.get("departure", "") if schedule else ""
 
     def day_route_service(date_key, day_info):
@@ -3433,7 +3560,8 @@ async def main(page: ft.Page):
         if not start or status not in WORK_STATUSES:
             return []
         route_number, service = day_route_service(date_key, info)
-        return lookup_trips(route_number, service, status, info.get("order_no", ""), start)
+        return info.get("trip_times") or lookup_trips(
+            route_number, service, status, info.get("order_no", ""), start, TRIP_TIMES)
 
     def clear_expired_date_alarms(now=None):
         """Clear only expired per-date alarm overrides; preserve work data and memos."""
@@ -3801,6 +3929,7 @@ async def main(page: ft.Page):
             day_info.get("start_time_override", False) is True
             or (bool(current_time) and resolved_route is None)
         )
+        date_route_state["trip_times"] = list(day_info.get("trip_times") or [])
         existing_status = day_info.get("status", "")
         pending_status_state["value"] = existing_status
         pending_status_state["edited"] = False
@@ -3809,15 +3938,7 @@ async def main(page: ft.Page):
         order_value_state["value"] = str(current_order) if current_order else ""
         order_display_box.content.value = f"{current_order}번" if current_order else "눌러서 선택"
         order_display_box.content.color = BLUE if current_order else TEXT_FAINT
-        if current_time and ":" in current_time:
-            h, m = map(int, current_time.split(":"))
-            selected_time_state["hour"], selected_time_state["minute"] = h, m
-            hour_display_box.content.value, minute_display_box.content.value = f"{h:02d}", f"{m:02d}"
-            hour_display_box.content.color, minute_display_box.content.color = BLUE, BLUE
-        else:
-            selected_time_state["hour"], selected_time_state["minute"] = None, None
-            hour_display_box.content.value, minute_display_box.content.value = "시간", "분"
-            hour_display_box.content.color, minute_display_box.content.color = TEXT_SOFT, TEXT_SOFT
+        set_time_controls(current_time)
         memo_field.value = DATE_MEMOS.get(date_key, "")
         refresh_event_summary()
         alarm_mode = day_info.get("alarm_mode", "")
@@ -3887,6 +4008,8 @@ async def main(page: ft.Page):
             "alarm_mode": alarm_mode, "alarm_offset_minutes": alarm_offset,
             "alarm_time": alarm_time,
         }
+        if date_route_state["override"] and date_route_state["trip_times"]:
+            USER_SCHEDULES[target_date]["trip_times"] = list(date_route_state["trip_times"])
         page.run_task(save_all_to_client_storage); page.run_task(reconcile_alarms, "schedule_saved"); popup_layer.visible = False; rebuild_interface()
 
     # 📌 개인 일정 ----------------------------------------------------------
@@ -4131,12 +4254,7 @@ async def main(page: ft.Page):
                 date_route_row,
                 date_first_trip_row,
                 sheet_row("순번", order_hint_text, order_display_box, on_click=lambda e: open_value_picker("order")),
-                sheet_row(trip_name_text, trip_departure_text, ft.Container(
-                    content=trip_hint_text, height=SHEET_ROW_HEIGHT, alignment=ft.Alignment.CENTER_RIGHT,
-                    on_click=lambda e: open_value_picker("hour"),
-                ), ft.Row([
-                    hour_display_box, ft.Text(":", size=15, weight="w500", color=TEXT_SOFT), minute_display_box,
-                ], spacing=1, tight=True, vertical_alignment="center")),
+                trip_edit_row,
                 trip_list,
                 sheet_row("알람", date_alarm_menu),
                 date_alarm_direct_row,

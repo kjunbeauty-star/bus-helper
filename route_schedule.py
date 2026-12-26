@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Mapping
 
 
@@ -3083,7 +3084,40 @@ def company_fleet_count(route_number: Any, service_type: str) -> int:
         return 0
 
 
-def lookup_schedule(route_number: Any, service_type: str, status: str, order_no: Any) -> dict[str, str] | None:
+MAX_TRIPS = 6  # 하루 근무에 넣을 수 있는 회차 수
+
+
+def trip_key(route_number: Any, service_type: str, status: str, order_no: Any) -> str:
+    """직접 바꾼 회차 시간을 찾는 이름. 노선·운행 구분·오전/오후·순번이 모두 있어야 한다."""
+    route, order = normalize_route_number(route_number), str(order_no or "").strip()
+    if not route or not service_type or status not in STATUS_TO_SHIFT or not order.isdigit():
+        return ""
+    return f"{route}|{service_type}|{status}|{int(order)}"
+
+
+def valid_trips(value: Any) -> list[str]:
+    """회차 시간 목록. 시간이 아니거나 이른 순서가 아니면 빈 목록."""
+    if not isinstance(value, list) or not 1 <= len(value) <= MAX_TRIPS:
+        return []
+    if not all(isinstance(time, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", time) for time in value):
+        return []
+    return list(value) if all(a < b for a, b in zip(value, value[1:])) else []
+
+
+def normalize_trip_times(value: Any) -> dict[str, list[str]]:
+    """계속 적용하려고 직접 바꾼 회차 시간. {"노선|운행 구분|오전/오후|순번": [시간, …]}"""
+    result = {}
+    for key, trips in (value.items() if isinstance(value, dict) else ()):
+        parts = key.split("|") if isinstance(key, str) else []
+        if len(parts) == 4 and trip_key(*parts) == key and valid_trips(trips):
+            result[key] = valid_trips(trips)
+    return result
+
+
+def lookup_schedule(
+    route_number: Any, service_type: str, status: str, order_no: Any, custom: Mapping[str, list[str]] | None = None,
+) -> dict[str, str] | None:
+    """첫탕 시간과 출발지. custom은 사용자가 계속 적용하려고 바꾼 회차 시간으로, 회사 시간표보다 먼저 쓴다."""
     shift = STATUS_TO_SHIFT.get(status)
     order = str(order_no or "").strip()
     if not shift or not order.isdigit():
@@ -3091,20 +3125,25 @@ def lookup_schedule(route_number: Any, service_type: str, status: str, order_no:
     try:
         item = ROUTE_SCHEDULES[normalize_route_number(route_number)][service_type]["orders"][order][shift]
     except (KeyError, TypeError):
-        return None
+        item = None
     if not isinstance(item, Mapping) or not item.get("time"):
-        return None
-    return {"time": str(item["time"]), "departure": str(item.get("departure", "") or "")}
+        item = {}
+    changed = (custom or {}).get(trip_key(route_number, service_type, status, order))
+    time = changed[0] if changed else str(item.get("time", "") or "")
+    return {"time": time, "departure": str(item.get("departure", "") or "")} if time else None
 
 
-def lookup_trips(route_number: Any, service_type: str, status: str, order_no: Any, first_time: str = "") -> list[str]:
+def lookup_trips(
+    route_number: Any, service_type: str, status: str, order_no: Any, first_time: str = "",
+    custom: Mapping[str, list[str]] | None = None,
+) -> list[str]:
     """그날 도는 회차의 출발 시간. first_time은 그날 저장된 첫탕으로, 직접 고친 첫탕이면 1회차만 바뀐다.
 
     회차 자료가 없는 노선은 첫탕 하나만 돌려준다.
     """
     order = str(order_no or "").strip()
-    trips: list[str] = []
-    if status in STATUS_TO_SHIFT and order.isdigit():
+    trips = list((custom or {}).get(trip_key(route_number, service_type, status, order)) or [])
+    if not trips and status in STATUS_TO_SHIFT and order.isdigit():
         orders = ROUTE_TRIPS.get(normalize_route_number(route_number), {}).get(service_type, ())
         if 1 <= int(order) <= len(orders):
             trips = orders[int(order) - 1].split(" | ")[0 if status == "오전" else 1].split()
@@ -3113,7 +3152,9 @@ def lookup_trips(route_number: Any, service_type: str, status: str, order_no: An
     return trips
 
 
-def refresh_company_times(schedules: Mapping[str, Any], today_key: str) -> int:
+def refresh_company_times(
+    schedules: Mapping[str, Any], today_key: str, custom: Mapping[str, list[str]] | None = None,
+) -> int:
     """회사 시간표가 바뀌면 오늘부터 저장된 날짜의 첫탕도 맞춘다. 직접 고친 시간은 그대로 둔다."""
     changed = 0
     for date_key, info in schedules.items():
@@ -3122,7 +3163,8 @@ def refresh_company_times(schedules: Mapping[str, Any], today_key: str) -> int:
         if not info.get("start_time") or info.get("start_time_override") is True:
             continue
         item = lookup_schedule(
-            info.get("route_number", ""), info.get("service_type", ""), info.get("status", ""), info.get("order_no", ""))
+            info.get("route_number", ""), info.get("service_type", ""), info.get("status", ""), info.get("order_no", ""),
+            custom)
         if item and item["time"] != info["start_time"]:
             info["start_time"] = item["time"]
             changed += 1

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from route_schedule import valid_trips
+
 
 DEFAULT_INPUT_DATA = {
     "route": "미입력",
@@ -62,6 +64,10 @@ def normalize_schedules(value):
                 "service_type": str(item.get("service_type", "") or ""),
                 "departure": str(item.get("departure", "") or ""),
             })
+            # 이 날짜만 직접 고친 회차 시간. 첫 시간은 그날의 첫탕과 같아야 한다.
+            trips = valid_trips(item.get("trip_times"))
+            if trips and result[date_key]["start_time_override"] and trips[0] == result[date_key]["start_time"]:
+                result[date_key]["trip_times"] = trips
     return result
 
 

@@ -5,7 +5,11 @@ from datetime import date, datetime, timedelta, timezone
 
 from alarm_logic import add_trip_alarms, build_desired_alarms, build_reconcile_plan
 from alarm_models import TRIP_SHIFT, AlarmSettings
-from route_schedule import ROUTE_SCHEDULES, ROUTE_TRIPS, lookup_trips, refresh_company_times
+from data_utils import normalize_schedules
+from route_schedule import (
+    ROUTE_SCHEDULES, ROUTE_TRIPS, lookup_schedule, lookup_trips, normalize_trip_times, refresh_company_times, trip_key,
+    valid_trips,
+)
 from widget_utils import build_widget_data
 
 KST = timezone(timedelta(hours=9))
@@ -57,6 +61,47 @@ class TripTableTests(unittest.TestCase):
         days = {"2026-12-24": dict(day), "2026-12-28": dict(day), "2026-12-29": dict(day, start_time_override=True)}
         self.assertEqual(refresh_company_times(days, "2026-12-26"), 1)
         self.assertEqual([info["start_time"] for info in days.values()], ["14:15", "14:20", "14:15"])
+
+
+class ChangedTripTests(unittest.TestCase):
+    custom = {"76|weekday|오전|3": ["05:55", "08:40", "11:40"]}
+
+    def test_changed_times_come_before_the_timetable(self):
+        self.assertEqual(lookup_trips("76번", "weekday", "오전", 3, custom=self.custom), ["05:55", "08:40", "11:40"])
+        self.assertEqual(lookup_schedule("76", "weekday", "오전", "3", self.custom)["time"], "05:55")
+        for service, status, order in (("saturday", "오전", "3"), ("weekday", "오후", "3"), ("weekday", "오전", "4")):
+            self.assertEqual(lookup_trips("76", service, status, order, custom=self.custom),
+                             lookup_trips("76", service, status, order))
+        # 그날 첫탕만 고친 날은 나머지 회차가 바꾼 시간을 따른다.
+        self.assertEqual(lookup_trips("76", "weekday", "오전", "3", "06:00", self.custom), ["06:00", "08:40", "11:40"])
+
+    def test_route_without_a_timetable_can_have_times(self):
+        custom = {trip_key("900", "weekday", "오후", "2"): ["14:00", "17:00"]}
+        self.assertEqual(lookup_schedule("900", "weekday", "오후", "2", custom), {"time": "14:00", "departure": ""})
+        self.assertIsNone(lookup_schedule("900", "weekday", "오후", "3", custom))
+        self.assertEqual(trip_key("", "weekday", "오후", "2"), "")
+        self.assertEqual(trip_key("900", "weekday", "휴무", "2"), "")
+
+    def test_saved_days_follow_changed_times(self):
+        day = dict(route_number="76", service_type="weekday", status="오전", order_no="3", start_time="05:50")
+        days = {"2026-12-25": dict(day), "2026-12-28": dict(day), "2026-12-29": dict(day, start_time_override=True)}
+        refresh_company_times(days, "2026-12-26", self.custom)
+        self.assertEqual([info["start_time"] for info in days.values()], ["05:50", "05:55", "05:50"])
+
+    def test_broken_times_are_dropped(self):
+        self.assertEqual(valid_trips(["05:00", "08:00", "11:00", "14:00"]), ["05:00", "08:00", "11:00", "14:00"])
+        for bad in (None, [], ["5:00"], ["25:00"], ["08:00", "08:00"], ["08:00", "05:00"], [3], ["05:00"] * 7):
+            self.assertEqual(valid_trips(bad), [])
+        self.assertEqual(normalize_trip_times({**self.custom, "x": ["05:00"], "76|weekday|오전|a": ["05:00"], 3: []}), self.custom)
+        self.assertEqual(normalize_trip_times([]), {})
+
+    def test_one_day_times_survive_saving(self):
+        day = dict(status="오전", start_time="05:55", order_no="3", route_number="76", start_time_override=True)
+        saved = lambda **more: normalize_schedules({"2026-12-28": {**day, **more}})["2026-12-28"].get("trip_times")
+        self.assertEqual(saved(trip_times=["05:55", "08:40"]), ["05:55", "08:40"])
+        self.assertIsNone(saved())
+        self.assertIsNone(saved(trip_times=["06:00", "08:40"]))
+        self.assertIsNone(saved(trip_times=["05:55"], start_time_override=False))
 
 
 class TripAlarmTests(unittest.TestCase):
