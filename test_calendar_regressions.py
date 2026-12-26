@@ -69,7 +69,7 @@ class CalendarRegressionTests(unittest.TestCase):
                         popup_layer=NS(visible=True), rebuild_interface=lambda: None,
                         memo_field=NS(value="테스트 메모"), pending_status_state={"value": shift},
                         selected_time_state={"hour": 1, "minute": 0},
-                        date_alarm_dropdown=NS(value=f"relative_{offset}"),
+                        date_alarm_choice=NS(value=f"relative_{offset}"),
                         selected_date_route=lambda: {"id": "r1", "route_number": "1"},
                         order_value_state={"value": "3"},
                         date_route_state={"override": False, "departure": "종점"},
@@ -102,7 +102,7 @@ class CalendarRegressionTests(unittest.TestCase):
             memo_field=NS(value=memo),
             pending_status_state={"value": "오전", "edited": edited},
             selected_time_state={"hour": None, "minute": None},
-            date_alarm_dropdown=NS(value=alarm),
+            date_alarm_choice=NS(value=alarm),
             selected_date_route=lambda: {"id": "r1", "route_number": "76"},
             order_value_state={"value": ""}, date_route_state={"override": False},
             get_pattern_status=lambda _: pattern["value"],
@@ -140,7 +140,7 @@ class CalendarRegressionTests(unittest.TestCase):
                 page=NS(run_task=lambda *a: None, update=lambda: None),
                 save_all_to_client_storage=None, rebuild_interface=lambda: None,
                 refresh_date_first_trip=lambda **k: None, update_date_alarm_ui=lambda: None,
-                TEXT="on_surface", TEXT_SOFT="on_surface_variant", BLUE="primary",
+                TEXT="on_surface", TEXT_SOFT="on_surface_variant", BLUE="primary", TEXT_FAINT="outline",
             )
             handler("apply_value_selection", scope)(field, "20")
             self.assertEqual(state["edited"], expected, field)
@@ -157,7 +157,7 @@ class CalendarRegressionTests(unittest.TestCase):
 
     def test_settings_menus_share_one_row_style_in_order(self):
         source = Path("main.py").read_text(encoding="utf-8")
-        view = source.split("def rebuild_settings_view():")[1].split("contact_edit_dialog =")[0]
+        view = source.split("def rebuild_settings_view():")[1].split("def open_contact_edit_dialog(")[0]
         titles = ["\"근무형태\"", "ROUTE_MENU_TITLE", "알람 설정", "구글 일정", "근무 내보내기", "화면 테마", "홈 화면 위젯", "연차계산", "백업 복원", "업데이트확인", "근무 초기화"]
         positions = [view.index(title) for title in titles]
         self.assertEqual(positions, sorted(positions))

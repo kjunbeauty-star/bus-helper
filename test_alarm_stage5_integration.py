@@ -41,7 +41,7 @@ class AlarmStage5IntegrationTests(unittest.TestCase):
     def test_date_popup_supports_relative_and_direct_alarm(self):
         for value in ("relative_30", "relative_60", "relative_90", "relative_120", "direct"):
             self.assertIn(value, MAIN)
-        self.assertIn("첫탕 시간을 먼저 선택하거나 직접 시간을 입력하세요.", MAIN)
+        self.assertIn("첫탕 시간을 먼저 설정하세요", MAIN)
         self.assertIn('"alarm_offset_minutes": alarm_offset', MAIN)
 
 

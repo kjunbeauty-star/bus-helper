@@ -7,6 +7,7 @@ import os
 import calendar
 import asyncio
 import unicodedata
+from types import SimpleNamespace
 from datetime import date, datetime, timedelta, timezone
 import flet as ft
 import flet.canvas as cv
@@ -224,7 +225,7 @@ WIDGET_STATUS_COLORS = {
 OFF_STATUSES = {"휴무", "월차", "연차", "휴가", "병가"}
 WORK_STATUSES = {"오전", "오후", "전일", "근무", "교육", "조퇴", "대체근무"}
 
-POPUP_HEIGHT, SHEET_ROW_HEIGHT = 418, 36  # 날짜 창의 높이와 창 안 한 줄의 높이
+POPUP_HEIGHT, SHEET_ROW_HEIGHT = 382, 36  # 날짜 창의 높이와 창 안 한 줄의 높이
 SOFT_BUTTON = SOFT_BG  # 취소·닫기 같은 보조 버튼 바탕
 
 def flat_button(*args, **kwargs):
@@ -279,9 +280,6 @@ async def main(page: ft.Page):
     top_inset = 30 if is_native_android else 4  # 30은 시작값 — 실기기 테스트하며 조정
     print(f"[DEBUG] platform={page.platform}, web={page.web}, is_native_android={is_native_android}, top_inset={top_inset}", flush=True)
     page.padding = ft.Padding.only(left=4, right=4, top=top_inset, bottom=0)
-
-    # 긴급연락처 화면을 담을 메인 기둥 레이아웃
-    setting_column = ft.Column(spacing=2, visible=False)
 
     # 메모리 상의 긴급연락처 리스트 변수
     EMERGENCY_LIST = []
@@ -497,28 +495,34 @@ async def main(page: ft.Page):
     input_zone_container = ft.Column(spacing=2, visible=False)
     settings_zone_container = ft.Column(spacing=2, visible=False)
 
-    phonebook_items_column = ft.Column(spacing=2)
+    # [화면 구역] 📞 기사연락처와 긴급연락처. 간격과 단추가 어긋나지 않게 같은 틀을 쓴다.
+    def contacts_page(title, name_label, on_add):
+        def field(label, **kwargs):
+            return ft.TextField(
+                border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label=label,
+                label_style=ft.TextStyle(size=11), height=38, text_size=13, content_padding=8, **kwargs)
 
-    # [화면 구역] 📞 전화번호부 관리 페이지 레이아웃
-    phonebook_zone_container = ft.Container(
-        content=ft.Column([
-            ft.Row([ft.Text("기사 연락처", size=16, weight="w600", color=TEXT)]),
-            ft.Divider(height=1),
-            ft.Row([
-                pb_name := ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="이름/직책", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8),
-                pb_phone := ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE),
-                flat_button(content=ft.Text("추가", size=12, weight="w500", color="white"), bgcolor=BLUE_BG, width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_phonebook_item())
-            ], spacing=4),
-            ft.Column(
-                [
-                    ft.Divider(height=1, color=LINE),
-                    phonebook_items_column,
-                ],
-                spacing=2,
-            )
-        ]),
-        padding=ft.Padding.symmetric(horizontal=4, vertical=8), visible=False
-    )
+        name = field(name_label, width=100)
+        phone = field("전화번호(숫자만)", expand=True, keyboard_type=ft.KeyboardType.PHONE)
+        items = ft.Column(spacing=2)
+        zone = ft.Container(
+            content=ft.Column([
+                ft.Row([ft.Text(title, size=16, weight="w600", color=TEXT)]),
+                ft.Divider(height=1),
+                ft.Row([
+                    name, phone,
+                    flat_button(content=ft.Text("추가", size=12, weight="w500", color="white"), bgcolor=BLUE_BG, width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=on_add),
+                ], spacing=4),
+                ft.Column([ft.Divider(height=1, color=LINE), items], spacing=2),
+            ]),
+            padding=ft.Padding.symmetric(horizontal=4, vertical=8), visible=False,
+        )
+        return zone, items, name, phone
+
+    phonebook_zone_container, phonebook_items_column, pb_name, pb_phone = contacts_page(
+        "기사연락처", "이름/직책", lambda e: add_phonebook_item())
+    setting_column, emergency_items_column, em_name, em_phone = contacts_page(
+        "긴급연락처", "이름/서비스명", lambda e: add_emergency_item())
 
     # 📇 전화번호부는 이제 하단 '연락처' 탭 안에 통합되어 있음 (별도 큰 버튼 제거됨)
 
@@ -607,58 +611,36 @@ async def main(page: ft.Page):
     weeks_header.on_size_change = lambda e: update_calendar_height(e, "weekday_height")
 
 
-    # 📞 전화번호부 목록을 화면에 다시 그려주는 함수 (일반연락처용)
+    def show_contacts(column, contacts, kind, empty_text):
+        """연락처 목록을 다시 그린다. 두 화면의 줄 간격과 글자를 똑같이 맞춘다."""
+        column.controls.clear()
+        if not contacts:
+            column.controls.append(ft.Container(content=ft.Text(empty_text, size=13, color=TEXT_SOFT, text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
+        for index, item in enumerate(contacts):
+            phone = item.get("phone", "")
+            row_content = ft.Row([
+                ft.Text(item.get("name", ""), size=14, weight="w500", color=TEXT, width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
+                ft.Text(phone or "(번호 없음)", size=13, weight="w500", color=TEXT, no_wrap=True, expand=True),
+                ft.Row([
+                    ft.IconButton(ft.Icons.PHONE, icon_color=GREEN, icon_size=20, width=32, height=32, padding=0, on_click=lambda e, p=phone: make_call(p)),
+                    flat_button(content=ft.Container(ft.Text("수정", size=10, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor=BLUE_BG, width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog(kind, idx)),
+                ], spacing=6, tight=True),
+            ], alignment="spaceBetween", spacing=6)
+            column.controls.append(ft.Container(content=row_content, padding=ft.Padding.symmetric(horizontal=4, vertical=6), border=ft.Border(bottom=ft.BorderSide(0.5, LINE))))
+        page.update()
+
+    # 📞 기사연락처 목록
     def rebuild_phonebook_view():
-        phonebook_items_column.controls.clear()
-        if not PHONEBOOK_LIST:
-            phonebook_items_column.controls.append(ft.Container(content=ft.Text("등록된 연락처가 없습니다.\n자주 쓰는 번호를 상단에 등록해 보세요!", size=13, color=TEXT_SOFT, text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
-        else:
-            for index, item in enumerate(PHONEBOOK_LIST):
-                name = item.get("name", "")
-                phone = item.get("phone", "")
-                row_content = ft.Row([
-                    ft.Text(name, size=14, weight="w500", color=TEXT, width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(phone, size=13, weight="w500", color=TEXT, no_wrap=True, expand=True),
-                    ft.Row([
-                        ft.IconButton(ft.Icons.PHONE, icon_color=GREEN, icon_size=20, width=32, height=32, padding=0, on_click=lambda e, p=phone: make_call(p)),
-                        flat_button(content=ft.Container(ft.Text("수정", size=10, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor=BLUE_BG, width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("phonebook", idx)),
-                    ], spacing=6, tight=True),
-                ], alignment="spaceBetween", spacing=6)
+        show_contacts(phonebook_items_column, PHONEBOOK_LIST, "phonebook",
+                      "추가한 연락처가 없습니다.\n자주 쓰는 번호를 위에서 추가해 보세요!")
 
-                phonebook_items_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, LINE))))
-        page.update()
-
-    # 🚨 긴급연락처 목록을 화면에 다시 그려주는 함수 (사무실/정비실 최상단 고정 정렬 기능 포함)
-    def rebuild_emergency_view(target_column):
-        target_column.controls.clear()
-        target_column.controls.append(emergency_form_container)
-
-        def get_sort_key(item):
-            name = item.get("name", "")
-            if name == "사무실": return (0, "")
-            elif name == "정비실": return (1, "")
-            else: return (2, name)
-
-        EMERGENCY_LIST.sort(key=get_sort_key)
-
-        if len(EMERGENCY_LIST) == 0:
-            target_column.controls.append(ft.Container(content=ft.Text("등록된 긴급 연락처가 없습니다.\n사무실, 정비실 번호를 등록해 보세요!", size=13, color=TEXT_SOFT, text_align="center"), padding=20, alignment=ft.Alignment.CENTER))
-        else:
-            for index, item in enumerate(EMERGENCY_LIST):
-                name = item.get("name", "")
-                phone = item.get("phone", "")
-                display_phone = phone if phone else "(번호 없음)"
-                row_content = ft.Row([
-                    ft.Text(name, size=14, weight="normal", color=TEXT, width=80, no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS),
-                    ft.Text(display_phone, size=13, weight="w500", color=TEXT, no_wrap=True, expand=True),
-                    ft.Row([
-                        ft.IconButton(ft.Icons.PHONE, icon_color=GREEN, icon_size=20, width=32, height=32, padding=0, on_click=lambda e, ph=phone: make_call(ph)),
-                        flat_button(content=ft.Container(ft.Text("수정", size=10, weight="w500", color="white"), alignment=ft.Alignment.CENTER), bgcolor=BLUE_BG, width=42, height=28, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e, idx=index: open_contact_edit_dialog("emergency", idx)),
-                    ], spacing=6, tight=True),
-                ], alignment="spaceBetween", spacing=6)
-
-                target_column.controls.append(ft.Container(content=row_content, padding=ft.Padding.only(left=4, right=4, top=6, bottom=6), border=ft.border.Border(bottom=ft.border.BorderSide(0.5, LINE))))
-        page.update()
+    # 🚨 긴급연락처 목록 (사무실, 정비실을 맨 위에 둔다)
+    def rebuild_emergency_view():
+        first = {"사무실": 0, "정비실": 1}
+        EMERGENCY_LIST.sort(key=lambda item: (
+            first.get(item.get("name", ""), 2), "" if item.get("name", "") in first else item.get("name", "")))
+        show_contacts(emergency_items_column, EMERGENCY_LIST, "emergency",
+                      "추가한 연락처가 없습니다.\n사무실, 정비실 번호를 위에서 추가해 보세요!")
 
     # ⚙️ 설정 화면 - 반복 근무 패턴 선택 (예: 4일오전 4일오후 등 순환근무 자동 채우기)
     pattern_popup_layer = ft.Container(visible=False, bgcolor=SCRIM, alignment=ft.Alignment(0, 0), expand=True)
@@ -2541,25 +2523,13 @@ async def main(page: ft.Page):
         refresh_alarm_controls()
         page.update()
 
-    # 연락처 수정은 목록 안에서 처리하지 않고 작은 모달에서 저장/삭제/취소한다.
-    contact_edit_dialog = ft.AlertDialog(modal=True)
-
     def open_contact_edit_dialog(contact_type, index):
         target_list = PHONEBOOK_LIST if contact_type == "phonebook" else EMERGENCY_LIST
         if not (0 <= index < len(target_list)):
             return
         item = target_list[index]
-        edit_name = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-            cursor_width=1, label="이름/직책" if contact_type == "phonebook" else "이름/서비스명",
-            value=item.get("name", ""), width=250, height=44, text_size=14, content_padding=10,
-        )
-        edit_phone = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-            cursor_width=1, label="전화번호(숫자만)", value=item.get("phone", "").replace("-", ""),
-            width=250, height=44, text_size=14, content_padding=10, keyboard_type=ft.KeyboardType.PHONE,
-        )
-
-        def close_dialog(e=None):
-            page.pop_dialog()
+        edit_name = form_field(item.get("name", ""))
+        edit_phone = form_field(item.get("phone", "").replace("-", ""), "숫자만 입력", ft.KeyboardType.PHONE)
 
         def save_contact(e=None):
             name_value = (edit_name.value or "").strip()
@@ -2571,33 +2541,21 @@ async def main(page: ft.Page):
                 target_list.sort(key=lambda x: x.get("name", ""))
             page.run_task(save_all_to_client_storage)
             page.pop_dialog()
-            rebuild_phonebook_view() if contact_type == "phonebook" else rebuild_emergency_view(setting_column)
+            rebuild_phonebook_view() if contact_type == "phonebook" else rebuild_emergency_view()
 
         def delete_contact(e=None):
             if 0 <= index < len(target_list):
                 target_list.pop(index)
                 page.run_task(save_all_to_client_storage)
             page.pop_dialog()
-            rebuild_phonebook_view() if contact_type == "phonebook" else rebuild_emergency_view(setting_column)
+            rebuild_phonebook_view() if contact_type == "phonebook" else rebuild_emergency_view()
 
-        contact_edit_dialog.title = ft.Text("연락처 수정", size=16, weight="w600")
-        contact_edit_dialog.content = ft.Container(
-            content=ft.Column([edit_name, edit_phone], spacing=10, tight=True), width=250,
-        )
-        contact_edit_dialog.actions = [ft.Row([
-            ft.TextButton("저장", style=ft.ButtonStyle(color=GREEN), on_click=save_contact),
-            ft.TextButton("삭제", style=ft.ButtonStyle(color=RED), on_click=delete_contact),
-            ft.TextButton("취소", style=ft.ButtonStyle(color=TEXT_SOFT), on_click=close_dialog),
-        ], alignment="spaceEvenly", spacing=2)]
-        page.show_dialog(contact_edit_dialog)
+        show_form("연락처 수정", [
+            sheet_row("이름/직책" if contact_type == "phonebook" else "이름/서비스명", edit_name),
+            sheet_row("전화번호", edit_phone),
+        ], save_contact, delete_contact)
 
     # 연락처 관리 관련 내부 기능 함수들 (추가 및 이전 데이터 호환용 삭제 함수)
-    def delete_emergency_item(index, target_column):
-        if 0 <= index < len(EMERGENCY_LIST):
-            EMERGENCY_LIST.pop(index)
-            page.run_task(save_all_to_client_storage)
-            rebuild_emergency_view(target_column)
-
     def add_emergency_item():
         if em_name.value and em_phone.value:
             input_name = em_name.value.strip()
@@ -2614,7 +2572,7 @@ async def main(page: ft.Page):
             page.run_task(save_all_to_client_storage)
             em_name.value = ""
             em_phone.value = ""
-            rebuild_emergency_view(setting_column)
+            rebuild_emergency_view()
 
     def add_phonebook_item():
         if pb_name.value and pb_phone.value:
@@ -2665,7 +2623,7 @@ async def main(page: ft.Page):
             # 아래쪽 기사연락처의 '추가' 버튼이 화면 밖으로 밀려버림 → 여기선 둘 다 일단 꺼두고
             # switch_contacts_subtab()이 마지막 선택값에 따라 둘 중 하나만 켜도록 위임한다.
             header_nav.visible, summary_area.visible, guide_text.visible, calendar_grid.visible, input_zone_container.visible, phonebook_zone_container.visible, setting_column.visible, settings_zone_container.visible, weeks_header.visible = False, False, False, False, False, False, False, False, False
-            rebuild_emergency_view(setting_column)
+            rebuild_emergency_view()
             PHONEBOOK_LIST.sort(key=lambda x: x.get("name", ""))
             rebuild_phonebook_view()
             switch_contacts_subtab(contacts_subtab_state["value"])
@@ -2814,6 +2772,9 @@ async def main(page: ft.Page):
 
     trip_name_text = ft.Text("첫탕", size=13, color=TEXT_SOFT)
     trip_departure_text = ft.Text("", size=12, color=TEXT_SOFT, expand=True)
+    # 숫자만 있으면 바꿀 수 있는 값인지 알기 어려워 앞에 안내를 붙인다.
+    order_hint_text = ft.Text("눌러서 변경", size=11, color=TEXT_FAINT, expand=True, text_align="right")
+    trip_hint_text = ft.Text("눌러서 변경", size=11, color=TEXT_FAINT, no_wrap=True)
     trip_list = ft.Column(spacing=0, tight=True, visible=False)
 
     def refresh_trip_list(status, order, service_type):
@@ -2822,6 +2783,9 @@ async def main(page: ft.Page):
         first = f"{hour:02d}:{minute:02d}" if hour is not None and minute is not None else ""
         trips = lookup_trips(date_route_state["route_number"], service_type, status, order, first) if first else []
         # 첫 줄은 시간을 눌러 바꿀 수 있는 1회차, 나머지 회차는 아래에 이어진다.
+        order_hint_text.value = "눌러서 변경" if order else ""
+        order_display_box.content.size = 15 if order else 13
+        trip_hint_text.value = "눌러서 변경" if first else "눌러서 입력"
         trip_name_text.value = "1회차" if len(trips) > 1 else "첫탕"
         trip_departure_text.value = date_route_state["departure"] if first and not date_route_state["override"] else ""
         trip_list.controls = [
@@ -2833,7 +2797,7 @@ async def main(page: ft.Page):
 
     def fit_popup_height():
         """회차와 직접 입력 알람 줄이 늘어난 만큼 날짜 창을 키워 아래 버튼이 가려지지 않게 한다."""
-        extra_rows = len(trip_list.controls) + date_alarm_direct_row.visible
+        extra_rows = len(trip_list.controls) + date_alarm_direct_row.visible + date_route_row.visible
         popup_scroll.height = POPUP_HEIGHT + extra_rows * SHEET_ROW_HEIGHT
 
     def selected_date_route():
@@ -2940,7 +2904,7 @@ async def main(page: ft.Page):
         order = order_value_state["value"]
         if order and int(order) > (selected_route_fleet_count(route, day_type) or (MAX_FREE_ORDER if IS_GENERAL else 0)):
             order_value_state["value"] = ""
-            order_display_box.content.value, order_display_box.content.color = "선택", TEXT_SOFT
+            order_display_box.content.value, order_display_box.content.color = "눌러서 선택", TEXT_FAINT
         route_settings_popup_layer.visible = False
         refresh_date_first_trip()
         if continue_to_order:
@@ -3044,7 +3008,7 @@ async def main(page: ft.Page):
     date_alarm_state = {"mode": "", "offset": 0, "time": ""}
     date_alarm_display_state = {"selected": False}
     date_alarm_option_labels = {
-        "default": "눌러서 설정",
+        "default": "따로 정하지 않음",
         "off": "이 날짜는 알람 사용 안 함",
         "relative_30": "첫탕 30분 전",
         "relative_60": "첫탕 1시간 전",
@@ -3052,7 +3016,17 @@ async def main(page: ft.Page):
         "relative_120": "첫탕 2시간 전",
         "direct": "알람 시간 직접 입력",
     }
-    alarm_validation_text = ft.Text("", size=11, color=RED)
+    # 고른 값만 들고 있고, 화면에는 date_alarm_text로 보여준다.
+    date_alarm_choice = SimpleNamespace(value="default")
+    date_alarm_text = ft.Text("눌러서 설정", size=13, color=TEXT_FAINT, no_wrap=True)
+
+    def show_alarm_error(message):
+        date_alarm_text.value, date_alarm_text.color = message, RED
+
+    def choose_date_alarm(value):
+        date_alarm_choice.value = value
+        update_date_alarm_ui(True)
+
 
     def parse_direct_alarm_time(value):
         candidate = (value or "").strip()
@@ -3072,23 +3046,16 @@ async def main(page: ft.Page):
     def update_date_alarm_ui(e=None):
         if e is not None:
             date_alarm_display_state["selected"] = True
-        value = date_alarm_dropdown.value or "default"
-        date_alarm_dropdown.error_text = None
+        value = date_alarm_choice.value or "default"
+        error = ""
         date_alarm_direct_time.visible = date_alarm_direct_row.visible = value == "direct"
         fit_popup_height()
         display_text = "눌러서 설정"
         placeholder = value == "default"
 
-        # Dropdown은 닫혀 있을 때 text보다 선택된 option 문구를 우선 표시하므로
-        # 매번 원래 선택 문구를 복구한 뒤 현재 항목만 실제 표시 문구로 바꾼다.
-        for option in date_alarm_dropdown.options:
-            option.text = date_alarm_option_labels.get(option.key, option.text)
-
         if value.startswith("relative_"):
             if selected_time_state["hour"] is None or selected_time_state["minute"] is None:
-                date_alarm_dropdown.error_text = "첫탕 시간을 먼저 설정하세요."
-                display_text = "눌러서 설정"
-                placeholder = True
+                error = "첫탕 시간을 먼저 설정하세요"
             else:
                 offset = int(value.split("_", 1)[1])
                 first_trip = datetime(
@@ -3102,37 +3069,26 @@ async def main(page: ft.Page):
                     normalized_time = parse_direct_alarm_time(date_alarm_direct_time.value)
                     display_text = f"알람예정: {normalized_time}"
                 except ValueError:
-                    date_alarm_dropdown.error_text = "시간 4자리를 입력하세요. 예: 0530"
-                    display_text = "알람 시간 직접 입력"
+                    error = "시간 4자리를 입력하세요"
             else:
                 display_text = "알람 시간 직접 입력"
         elif value == "off":
             display_text = "알람 사용 안 함"
 
-        for option in date_alarm_dropdown.options:
-            if option.key == value:
-                option.text = display_text
-                break
-        date_alarm_dropdown.text = display_text
-        date_alarm_dropdown.color = TEXT_FAINT if placeholder else TEXT
+        date_alarm_text.value = display_text
+        date_alarm_text.color = TEXT_FAINT if placeholder else BLUE
+        if error:
+            show_alarm_error(error)
         page.update()
 
-    date_alarm_dropdown = ft.Dropdown(border=ft.InputBorder.NONE, text_align="right",
-        # 화살표는 숨긴다. 그 자리(63)만큼 오른쪽, 10만큼 위로 옮겨 글자를 다른 줄과 맞춘다.
-        trailing_icon=ft.Icon(ft.Icons.ARROW_DROP_DOWN, color="transparent"), width=260, offset=ft.Offset(63 / 260, -10 / SHEET_ROW_HEIGHT),
-        value="default", text="눌러서 설정", height=SHEET_ROW_HEIGHT, text_size=13, dense=True,
-        color=TEXT_FAINT,
-        content_padding=ft.Padding.symmetric(vertical=4),
-        options=[
-            ft.DropdownOption(key="default", text="눌러서 설정"),
-            ft.DropdownOption(key="off", text="이 날짜는 알람 사용 안 함"),
-            ft.DropdownOption(key="relative_30", text="첫탕 30분 전"),
-            ft.DropdownOption(key="relative_60", text="첫탕 1시간 전"),
-            ft.DropdownOption(key="relative_90", text="첫탕 1시간 30분 전"),
-            ft.DropdownOption(key="relative_120", text="첫탕 2시간 전"),
-            ft.DropdownOption(key="direct", text="알람 시간 직접 입력"),
+    date_alarm_menu = ft.PopupMenuButton(
+        content=ft.Container(content=date_alarm_text, height=SHEET_ROW_HEIGHT, alignment=ft.Alignment.CENTER_RIGHT),
+        tooltip="", padding=0, bgcolor=CARD,
+        items=[
+            ft.PopupMenuItem(content=ft.Text(label, size=14, color=TEXT), height=42,
+                             on_click=lambda e, key=key: choose_date_alarm(key))
+            for key, label in date_alarm_option_labels.items()
         ],
-        on_select=update_date_alarm_ui,
     )
     date_alarm_direct_time = ft.TextField(border=ft.InputBorder.NONE, text_align="right",
         hint_text="예: 0530", expand=True, height=SHEET_ROW_HEIGHT,
@@ -3170,8 +3126,8 @@ async def main(page: ft.Page):
             return
         else:
             order_value_state["value"] = value
-            order_display_box.content.value = f"{value}번" if value != "" else "선택"
-            order_display_box.content.color = BLUE if value != "" else TEXT_SOFT
+            order_display_box.content.value = f"{value}번" if value != "" else "눌러서 선택"
+            order_display_box.content.color = BLUE if value != "" else TEXT_FAINT
             refresh_date_first_trip()
         value_picker_popup_layer.visible = False
         if field in ("hour", "minute"):
@@ -3224,9 +3180,9 @@ async def main(page: ft.Page):
             width=width, height=SHEET_ROW_HEIGHT, alignment=alignment, on_click=lambda e: open_value_picker(field),
         )
 
-    hour_display_box = value_link("시간", "hour", 56, ft.Alignment.CENTER_RIGHT)
-    minute_display_box = value_link("분", "minute", 19, ft.Alignment.CENTER_RIGHT)
-    order_display_box = value_link("선택", "order", 90, ft.Alignment.CENTER_RIGHT)
+    hour_display_box = value_link("시간", "hour", None, ft.Alignment.CENTER_RIGHT)
+    minute_display_box = value_link("분", "minute", None, ft.Alignment.CENTER_RIGHT)
+    order_display_box = value_link("눌러서 선택", "order", None, ft.Alignment.CENTER_RIGHT)
 
     mangeun_display_box = ft.Container(content=ft.Text("22", size=14, weight="w500", color=TEXT), width=62, height=36, border=ft.Border.all(1, BORDER), border_radius=6, alignment=ft.Alignment.CENTER, on_click=lambda e: open_value_picker("mangeun"))
 
@@ -3267,50 +3223,45 @@ async def main(page: ft.Page):
     def make_call(phone_number):
         page.run_task(_launch_phone, phone_number)
 
-    driving_subtab_state = {"value": "앞차"}
-    driving_swipe_state = {"dx": 0.0}
-
-    def switch_driving_subtab(name):
-        driving_subtab_state["value"] = name
-        refresh_input_tab_view()
-
-    def update_driving_swipe(e):
-        primary_delta = getattr(e, "primary_delta", None)
-        if primary_delta is not None:
-            driving_swipe_state["dx"] += primary_delta
-        else:
-            local_delta = getattr(e, "local_delta", None)
-            driving_swipe_state["dx"] = getattr(local_delta, "x", 0.0) or 0.0
-
-    def start_driving_swipe(e):
-        driving_swipe_state["dx"] = 0.0
-
-    def finish_driving_swipe(e):
-        dx = driving_swipe_state["dx"]
-        driving_swipe_state["dx"] = 0.0
-        if dx <= -35 and driving_subtab_state["value"] == "앞차":
-            switch_driving_subtab("뒷차")
-        elif dx >= 35 and driving_subtab_state["value"] == "뒷차":
-            switch_driving_subtab("앞차")
-
-    # 🚍 운행정보 탭 내부의 내차/앞차/뒷차 요약 카드뷰 빌드
+    # 🚍 운행 정보: 내차, 앞차, 뒷차를 한 화면에 함께 보여준다. 줄 모양은 날짜 창과 같다.
     def build_driving_summary_zone():
-        def phone_action_row(phone):
-            if phone == "미입력":
-                return ft.Text("미입력", size=13, color=TEXT, weight="w500")
-            return ft.Row([
-                ft.GestureDetector(content=ft.Text(phone, size=13, color=TEXT, weight="w500", no_wrap=True), on_tap=lambda e, p=phone: make_call(p)),
-                ft.IconButton(ft.Icons.PHONE, icon_color=GREEN, icon_size=18, width=28, height=28, padding=0, tooltip="전화 걸기", on_click=lambda e, p=phone: make_call(p)),
-            ], spacing=4, alignment="start", vertical_alignment="center", tight=True)
+        def value_text(value):
+            empty = value == "미입력"
+            return ft.Text("-" if empty else value, size=14, weight="w500", color=TEXT_FAINT if empty else TEXT, no_wrap=True)
 
-        my_card = ft.Container(content=ft.Column([ft.Row([ft.Text("내차 정보", size=11, color=TEXT_SOFT, weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color=BLUE), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("내차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(f"노선: {input_data_state['route']}", size=14, weight="w500", color=TEXT), ft.Text(f"내차: {input_data_state['bus_no']}", size=14, weight="w500", color=TEXT), ft.Text(f"교대자: {input_data_state['relief_driver']}", size=14, weight="w500", color=TEXT), phone_action_row(input_data_state['relief_phone'])], spacing=2, tight=True), bgcolor=PANEL, border=ft.Border.all(1, LINE), border_radius=8, padding=10, expand=1)
-        front_card = ft.Container(content=ft.Column([ft.Row([ft.Text("앞차 정보", size=11, color=TEXT_SOFT, weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color=BLUE), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("앞차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['front_bus'], size=14, weight="w500", color=TEXT), ft.Text(input_data_state['front_driver'], size=14, weight="w500", color=TEXT), phone_action_row(input_data_state['front_phone'])], spacing=2, tight=True), bgcolor=PANEL, border=ft.Border.all(1, LINE), border_radius=8, padding=10, expand=1)
-        back_card = ft.Container(content=ft.Column([ft.Row([ft.Text("뒷차 정보", size=11, color=TEXT_SOFT, weight="w500"), flat_button(content=ft.Container(ft.Text("입력", size=10, weight="w500", color=BLUE), alignment=ft.Alignment.CENTER), on_click=lambda e: open_info_input_popup("뒷차"), bgcolor=SOFT_BUTTON, width=55, height=22, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0))], alignment="spaceBetween"), ft.Text(input_data_state['back_bus'], size=14, weight="w500", color=TEXT), ft.Text(input_data_state['back_driver'], size=14, weight="w500", color=TEXT), phone_action_row(input_data_state['back_phone'])], spacing=2, tight=True), bgcolor=PANEL, border=ft.Border.all(1, LINE), border_radius=8, padding=10, expand=1)
-        selected_name = driving_subtab_state["value"]
-        front_tab = flat_button(content=ft.Text("앞차 정보", size=12, weight="w500"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "앞차" else TEXT_SOFT, bgcolor=BLUE_BG if selected_name == "앞차" else LINE, shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("앞차"))
-        back_tab = flat_button(content=ft.Text("뒷차 정보", size=12, weight="w500"), expand=1, height=34, style=ft.ButtonStyle(color="white" if selected_name == "뒷차" else TEXT_SOFT, bgcolor=BLUE_BG if selected_name == "뒷차" else LINE, shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: switch_driving_subtab("뒷차"))
-        selected_card = front_card if selected_name == "앞차" else back_card
-        return ft.Container(content=ft.Column([ft.Text("운행 정보", size=14, weight="w500", color=TEXT), my_card, ft.Row([front_tab, back_tab], spacing=6), selected_card], spacing=8, horizontal_alignment="stretch"), padding=12, border=ft.Border.all(1, LINE), border_radius=10, margin=ft.Margin.only(top=12, bottom=10))
+        def phone_value(phone):
+            if phone == "미입력":
+                return value_text(phone)
+            return ft.Container(
+                content=ft.Row([
+                    # 번호 끝이 위의 이름, 차량번호와 맞도록 그림은 앞에 둔다.
+                    ft.Icon(ft.Icons.PHONE, color=GREEN, size=18), value_text(phone),
+                ], spacing=6, tight=True, vertical_alignment="center"),
+                height=SHEET_ROW_HEIGHT, on_click=lambda e: make_call(phone),
+            )
+
+        def card(target, *rows):
+            def edit(e):
+                open_info_input_popup(target)
+
+            last_row = sheet_row("전화번호", phone_value(rows[-1][1]))
+            last_row.border = None  # 카드 테두리와 겹쳐 보이지 않게
+            return ft.Container(
+                content=ft.Column([
+                    sheet_row(ft.Text(f"{target} 정보", size=14, weight="w600", color=BLUE), sheet_link("눌러서 입력", edit), on_click=edit),
+                    *(sheet_row(title, value_text(value)) for title, value in rows[:-1]),
+                    last_row,
+                ], spacing=0, tight=True, horizontal_alignment="stretch"),
+                border=ft.Border.all(1, LINE), border_radius=10, padding=ft.Padding.symmetric(horizontal=8, vertical=4),
+            )
+
+        data = input_data_state
+        return ft.Container(content=ft.Column([
+            card("내차", ("노선번호", data["route"]), ("차량번호", data["bus_no"]),
+                 ("교대자 이름", data["relief_driver"]), ("전화번호", data["relief_phone"])),
+            card("앞차", ("차량번호", data["front_bus"]), ("기사 이름", data["front_driver"]), ("전화번호", data["front_phone"])),
+            card("뒷차", ("차량번호", data["back_bus"]), ("기사 이름", data["back_driver"]), ("전화번호", data["back_phone"])),
+        ], spacing=10, horizontal_alignment="stretch"), margin=ft.Margin.only(top=10, bottom=10))
 
     # 하이픈(-) 자동 정렬 마법의 번호 교정 포맷 함수
     def final_format_phone(raw_value):
@@ -3318,97 +3269,120 @@ async def main(page: ft.Page):
 
     # 앞차/뒷차/내차 세부 입력용 팝업 조립 레이아웃 구역
     # 📇 앞차/뒷차 기사성함 입력 시, 기사연락처(전화번호부)에서 선택하면 전화번호가 자동으로 채워지는 드롭다운
-    driver_list_dialog = ft.AlertDialog(modal=False)
+    def form_dialog():
+        return ft.AlertDialog(
+            modal=False, scrollable=True, bgcolor=CARD, content=ft.Container(),
+            shape=ft.RoundedRectangleBorder(radius=16), content_padding=16, actions_padding=0,
+            # 키보드가 올라와도 가려지지 않게 화면 위쪽에 띄운다.
+            alignment=ft.Alignment(0, -1), inset_padding=ft.Padding.only(left=16, right=16, top=40, bottom=12),
+        )
 
-    def build_driver_picker(name_field, phone_field):
-        def pick_driver(val):
-            if val and val != "직접입력":
-                match = next((p for p in PHONEBOOK_LIST if p.get("name") == val), None)
-                if match:
-                    name_field.value = match.get("name", "")
-                    phone_field.value = match.get("phone", "").replace("-", "")
+    info_dialog, driver_list_dialog = form_dialog(), form_dialog()
+
+    def form_field(value, hint="눌러서 입력", keyboard=ft.KeyboardType.TEXT):
+        """입력 창 한 줄의 오른쪽에 들어가는 박스 없는 입력 칸."""
+        return ft.TextField(
+            value=value, hint_text=hint, hint_style=ft.TextStyle(size=13, color=TEXT_FAINT),
+            border=ft.InputBorder.NONE, text_align="right", color=TEXT, text_size=14, cursor_width=1,
+            expand=True, height=SHEET_ROW_HEIGHT, dense=True,
+            content_padding=ft.Padding.symmetric(vertical=8), keyboard_type=keyboard,
+        )
+
+    def show_form(title, rows, on_save, on_delete=None):
+        """차량 정보와 연락처 수정 창. 날짜 창과 같은 줄, 같은 단추를 쓴다."""
+        info_dialog.content = ft.Container(width=400, content=ft.Column([
+            ft.Row([ft.Text(title, size=16, weight="w600", color=TEXT)], alignment="center"),
+            ft.Column(rows, spacing=0, tight=True, horizontal_alignment="stretch"),
+            ft.Container(height=4),
+            ft.Row([ft.Container(
+                content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor=BLUE_BG,
+                alignment=ft.Alignment.CENTER, width=145, height=36, border_radius=6, on_click=on_save,
+            )], alignment="center"),
+            ft.Row([
+                ft.TextButton("삭제", on_click=on_delete, style=ft.ButtonStyle(color=RED)) if on_delete else ft.Container(),
+                ft.TextButton("닫기", on_click=lambda e: page.pop_dialog()),
+            ], alignment="spaceBetween"),
+        ], spacing=8, tight=True))
+        page.show_dialog(info_dialog)
+
+    def driver_picker_row(name_field, phone_field):
+        def pick_driver(contact):
+            name_field.value = contact.get("name", "")
+            phone_field.value = contact.get("phone", "").replace("-", "")
             page.pop_dialog()
             page.update()
 
         def open_driver_list(e=None):
-            names = ["직접입력"] + [p["name"] for p in PHONEBOOK_LIST if p.get("name")]
-            rows = [ft.Container(content=ft.Text(n, size=14, weight="w500", color=TEXT), alignment=ft.Alignment.CENTER_LEFT, padding=ft.Padding.symmetric(vertical=10, horizontal=14), border_radius=6, bgcolor=ROW, on_click=lambda e, v=n: pick_driver(v)) for n in names]
-            # ⚠️ 앞/뒷차 입력창(info_dialog)이 이미 떠 있는 상태에서 이 창을 별도 페이지-레벨 오버레이로 열면
-            # 이미 열려있는 AlertDialog 뒤에 가려져서 탭해도 반응이 없어 보임 → 다이얼로그를 하나 더 쌓아서(page.show_dialog)
-            # 그 위에 띄우고, 취소/선택 시 page.pop_dialog()로 닫으면 원래 입력창이 그대로 다시 보임
-            driver_list_dialog.title = ft.Text("기사연락처에서 선택", size=15, weight="w500")
-            driver_list_dialog.content = ft.Container(content=ft.Column(rows, spacing=6, scroll=ft.ScrollMode.AUTO, height=min(280, len(rows) * 48), horizontal_alignment="stretch"), width=260)
-            driver_list_dialog.actions = [flat_button(content=ft.Container(ft.Text("취소", size=14, weight="w500", color=TEXT), alignment=ft.Alignment.CENTER), bgcolor=SOFT_BG, expand=1, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0), on_click=lambda e: page.pop_dialog())]
+            contacts = [contact for contact in PHONEBOOK_LIST if contact.get("name")]
+            rows = [
+                sheet_row(ft.Text(contact["name"], size=14, weight="w500", color=TEXT),
+                          ft.Text(contact.get("phone", ""), size=13, color=TEXT_SOFT),
+                          on_click=lambda e, chosen=contact: pick_driver(chosen))
+                for contact in contacts
+            ] or [ft.Container(
+                content=ft.Text("기사연락처가 비어 있습니다.\n연락처 화면에서 먼저 추가해 주세요.", size=13, color=TEXT_SOFT, text_align="center"),
+                padding=16, alignment=ft.Alignment.CENTER,
+            )]
+            # 입력 창 위에 창을 하나 더 쌓는다. 고르거나 닫으면 입력 창이 그대로 다시 보인다.
+            driver_list_dialog.content = ft.Container(width=400, content=ft.Column([
+                ft.Row([ft.Text("기사연락처에서 선택", size=16, weight="w600", color=TEXT)], alignment="center"),
+                ft.Column(rows, spacing=0, scroll=ft.ScrollMode.AUTO, horizontal_alignment="stretch",
+                          height=min(360, max(2, len(contacts)) * SHEET_ROW_HEIGHT)),
+                ft.Row([ft.TextButton("닫기", on_click=lambda e: page.pop_dialog())], alignment="end"),
+            ], spacing=8, tight=True))
             page.show_dialog(driver_list_dialog)
 
-        return ft.Container(content=ft.Text("기사연락처에서 선택 (탭)", size=13, color=TEXT_SOFT), width=252, height=44, border=ft.Border.all(1, BORDER), border_radius=6, padding=ft.Padding.symmetric(vertical=8, horizontal=10), alignment=ft.Alignment.CENTER_LEFT, on_click=open_driver_list)
+        return sheet_row("기사연락처", sheet_link("눌러서 선택", open_driver_list), on_click=open_driver_list)
 
     def open_info_input_popup(target_type):
-        if target_type == "내차":
-            has_registered_routes = bool(routes_state["routes"])
-            sync_input_route_from_default()
-            tf_route = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, 
-                cursor_width=1,
-                label="노선번호 (자동)" if has_registered_routes else "노선번호",
-                value=input_data_state["route"].replace("미입력", ""),
-                keyboard_type=ft.KeyboardType.TEXT,
-                width=260,
-                height=38,
-                text_size=13,
-                content_padding=8,
-                disabled=has_registered_routes,
-            )
-            tf_bus_no = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="내차번호", value=input_data_state["bus_no"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8)
-            tf_relief_driver = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="교대자 성함", value=input_data_state["relief_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8)
-            tf_relief_phone = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="교대자 전화번호(숫자만)", value=input_data_state["relief_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
-            def save_my(e):
-                if has_registered_routes:
-                    sync_input_route_from_default()
-                else:
-                    input_data_state["route"] = tf_route.value if tf_route.value else "미입력"
-                input_data_state["bus_no"] = f"{tf_bus_no.value}호" if tf_bus_no.value else "미입력"
-                input_data_state["relief_driver"] = tf_relief_driver.value.strip() if tf_relief_driver.value and tf_relief_driver.value.strip() else "미입력"
-                input_data_state["relief_phone"] = final_format_phone(tf_relief_phone.value) if tf_relief_phone.value else "미입력"
-                page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
-            info_dialog.title = ft.Text("내 차량 설정", size=14, weight="w500")
-            info_dialog.content = ft.Container(content=ft.Column([tf_route, tf_bus_no, build_driver_picker(tf_relief_driver, tf_relief_phone), tf_relief_driver, tf_relief_phone], spacing=8, tight=True), width=260)
-            info_dialog.actions = [ft.Row([
-                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_my, expand=1, height=38, bgcolor=BLUE_BG),
-                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color=TEXT, no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor=SOFT_BG),
-            ], spacing=8, width=260)]
-        elif target_type == "앞차":
-            tf_f_bus, tf_f_driver, tf_f_phone = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="앞차번호", value=input_data_state["front_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="기사성함", value=input_data_state["front_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="전화번호(숫자만)", value=input_data_state["front_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
-            def save_front(e):
-                input_data_state["front_bus"], input_data_state["front_driver"], input_data_state["front_phone"] = f"{tf_f_bus.value}호" if tf_f_bus.value else "미입력", tf_f_driver.value if tf_f_driver.value else "미입력", final_format_phone(tf_f_phone.value) if tf_f_phone.value else "미입력"
-                page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
-            # ⌨️ title/content/actions을 AlertDialog 표준 슬롯대로 나눠서 넣음.
-            # actions는 Flutter의 진짜 다이얼로그 액션바라서 content가 아무리 커도, 키보드가 떠도 항상 화면에 고정으로 보임.
-            info_dialog.title = ft.Text("앞차 정보 입력", size=14, weight="w500")
-            info_dialog.content = ft.Container(content=ft.Column([tf_f_bus, build_driver_picker(tf_f_driver, tf_f_phone), tf_f_driver, tf_f_phone], spacing=10, tight=True), width=260)
-            info_dialog.actions = [ft.Row([
-                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_front, expand=1, height=38, bgcolor=BLUE_BG),
-                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color=TEXT, no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor=SOFT_BG),
-            ], spacing=8, width=260)]
-        elif target_type == "뒷차":
-            tf_b_bus, tf_b_driver, tf_b_phone = ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="뒷차번호", value=input_data_state["back_bus"].replace("호","").replace("미입력",""), keyboard_type=ft.KeyboardType.NUMBER, width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="기사성함", value=input_data_state["back_driver"].replace("미입력",""), width=260, height=38, text_size=13, content_padding=8), ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="전화번호 (숫자만)", value=input_data_state["back_phone"].replace("-","").replace("미입력",""), keyboard_type=ft.KeyboardType.PHONE, width=260, height=38, text_size=13, content_padding=8)
-            def save_back(e):
-                input_data_state["back_bus"], input_data_state["back_driver"], input_data_state["back_phone"] = f"{tf_b_bus.value}호" if tf_b_bus.value else "미입력", tf_b_driver.value if tf_b_driver.value else "미입력", final_format_phone(tf_b_phone.value) if tf_b_phone.value else "미입력"
-                page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
-            info_dialog.title = ft.Text("뒷차 정보 입력", size=14, weight="w500")
-            info_dialog.content = ft.Container(content=ft.Column([tf_b_bus, build_driver_picker(tf_b_driver, tf_b_phone), tf_b_driver, tf_b_phone], spacing=10, tight=True), width=260)
-            info_dialog.actions = [ft.Row([
-                flat_button(content=ft.Container(ft.Text("확인", size=13, weight="w500", color="white", no_wrap=True), alignment=ft.Alignment.CENTER), on_click=save_back, expand=1, height=38, bgcolor=BLUE_BG),
-                flat_button(content=ft.Container(ft.Text("뒤로가기", size=12, weight="w500", color=TEXT, no_wrap=True), alignment=ft.Alignment.CENTER), on_click=lambda e: page.pop_dialog(), expand=1, height=38, bgcolor=SOFT_BG),
-            ], spacing=8, width=260)]
-        page.show_dialog(info_dialog)
+        def saved(key, *removed):
+            value = input_data_state[key]
+            for text in ("미입력", *removed):
+                value = value.replace(text, "")
+            return value
 
-    info_dialog = ft.AlertDialog(
-        modal=False,
-        content=ft.Container(),
-        scrollable=True,
-        alignment=ft.Alignment(0, -1),
-        inset_padding=ft.Padding.only(left=24, right=24, top=12, bottom=12),
-    )
+        def finish(values):
+            input_data_state.update(values)
+            page.run_task(save_all_to_client_storage); page.pop_dialog(); page.update(); rebuild_interface()
+
+        is_mine = target_type == "내차"
+        prefix = {"앞차": "front", "뒷차": "back"}.get(target_type)
+        bus_key = "bus_no" if is_mine else f"{prefix}_bus"
+        driver_key = "relief_driver" if is_mine else f"{prefix}_driver"
+        phone_key = "relief_phone" if is_mine else f"{prefix}_phone"
+        has_registered_routes = bool(routes_state["routes"])
+        if is_mine:
+            sync_input_route_from_default()
+        route_field = form_field(saved("route"))
+        bus_field = form_field(saved(bus_key, "호"), "숫자만 입력", ft.KeyboardType.NUMBER)
+        driver_field = form_field(saved(driver_key))
+        phone_field = form_field(saved(phone_key, "-"), "숫자만 입력", ft.KeyboardType.PHONE)
+
+        def save(e):
+            driver = (driver_field.value or "").strip()
+            values = {
+                bus_key: f"{bus_field.value}호" if bus_field.value else "미입력",
+                driver_key: driver or "미입력",
+                phone_key: final_format_phone(phone_field.value) if phone_field.value else "미입력",
+            }
+            if is_mine and has_registered_routes:
+                sync_input_route_from_default()
+            elif is_mine:
+                values["route"] = route_field.value or "미입력"
+            finish(values)
+
+        rows = [
+            sheet_row("차량번호", bus_field),
+            driver_picker_row(driver_field, phone_field),
+            sheet_row("교대자 이름" if is_mine else "기사 이름", driver_field),
+            sheet_row("전화번호", phone_field),
+        ]
+        if is_mine:
+            # 노선을 등록해 두었으면 기본 노선을 그대로 보여주고 여기서는 바꾸지 않는다.
+            rows.insert(0, sheet_row("노선번호", ft.Text(
+                f"{saved('route')} (자동)", size=14, color=TEXT_SOFT) if has_registered_routes else route_field))
+        show_form(f"{target_type} 정보", rows, save)
+
     def refresh_input_tab_view(): input_zone_container.controls.clear(); input_zone_container.controls.append(build_driving_summary_zone()); page.update()
 
     # 📅 [캘린더 렌더러] 매달 달력 날짜 그리드 및 실시간 만근 카운트 일체 갱신 함수
@@ -3833,8 +3807,8 @@ async def main(page: ft.Page):
         current_status_display.value = f"현재설정: {existing_status}" if existing_status else "현재설정: 미설정"
         current_status_display.color = status_color(existing_status) if existing_status else TEXT_SOFT
         order_value_state["value"] = str(current_order) if current_order else ""
-        order_display_box.content.value = f"{current_order}번" if current_order else "선택"
-        order_display_box.content.color = BLUE if current_order else TEXT_SOFT
+        order_display_box.content.value = f"{current_order}번" if current_order else "눌러서 선택"
+        order_display_box.content.color = BLUE if current_order else TEXT_FAINT
         if current_time and ":" in current_time:
             h, m = map(int, current_time.split(":"))
             selected_time_state["hour"], selected_time_state["minute"] = h, m
@@ -3848,11 +3822,11 @@ async def main(page: ft.Page):
         refresh_event_summary()
         alarm_mode = day_info.get("alarm_mode", "")
         if alarm_mode == "relative":
-            date_alarm_dropdown.value = f"relative_{day_info.get('alarm_offset_minutes', 0)}"
+            date_alarm_choice.value = f"relative_{day_info.get('alarm_offset_minutes', 0)}"
         elif alarm_mode in ("off", "direct"):
-            date_alarm_dropdown.value = alarm_mode
+            date_alarm_choice.value = alarm_mode
         else:
-            date_alarm_dropdown.value = "default"
+            date_alarm_choice.value = "default"
         date_alarm_direct_time.value = day_info.get("alarm_time", "")
         date_alarm_display_state["selected"] = alarm_mode in ("relative", "direct", "off")
         refresh_date_first_trip(reset_override=False)
@@ -3877,18 +3851,18 @@ async def main(page: ft.Page):
         follows_pattern = (
             target_date not in USER_SCHEDULES
             and not pending_status_state.get("edited")
-            and (date_alarm_dropdown.value or "default") == "default"
+            and (date_alarm_choice.value or "default") == "default"
             and status_value == get_pattern_status(target_date)
         )
         if not status_value or follows_pattern:
             page.run_task(save_all_to_client_storage); page.run_task(reconcile_alarms, "schedule_saved"); popup_layer.visible = False; rebuild_interface(); return
         h, m = selected_time_state["hour"], selected_time_state["minute"]
         final_time = f"{h:02d}:{m:02d}" if (status_value != "휴무" and h is not None and m is not None) else ""
-        selection = date_alarm_dropdown.value or "default"
+        selection = date_alarm_choice.value or "default"
         alarm_mode, alarm_offset, alarm_time = "", 0, ""
         if selection.startswith("relative_"):
             if not final_time:
-                date_alarm_dropdown.error_text = "첫탕 시간을 먼저 선택하거나 직접 시간을 입력하세요."
+                show_alarm_error("첫탕 시간을 먼저 설정하세요")
                 page.update(); return
             alarm_mode, alarm_offset = "relative", int(selection.split("_", 1)[1])
         elif selection == "direct":
@@ -3896,7 +3870,7 @@ async def main(page: ft.Page):
             try:
                 alarm_time = parse_direct_alarm_time(candidate)
             except ValueError:
-                date_alarm_dropdown.error_text = "직접 알람 시간을 숫자 4자리로 입력하세요. 예: 0530"
+                show_alarm_error("시간 4자리를 입력하세요")
                 page.update(); return
             alarm_mode = "direct"
         elif selection == "off":
@@ -4156,12 +4130,15 @@ async def main(page: ft.Page):
                 sheet_row(current_status_display, sheet_link("근무변경", open_status_picker)),
                 date_route_row,
                 date_first_trip_row,
-                sheet_row("순번", order_display_box),
-                sheet_row(trip_name_text, trip_departure_text, ft.Row([
+                sheet_row("순번", order_hint_text, order_display_box, on_click=lambda e: open_value_picker("order")),
+                sheet_row(trip_name_text, trip_departure_text, ft.Container(
+                    content=trip_hint_text, height=SHEET_ROW_HEIGHT, alignment=ft.Alignment.CENTER_RIGHT,
+                    on_click=lambda e: open_value_picker("hour"),
+                ), ft.Row([
                     hour_display_box, ft.Text(":", size=15, weight="w500", color=TEXT_SOFT), minute_display_box,
                 ], spacing=1, tight=True, vertical_alignment="center")),
                 trip_list,
-                sheet_row("알람", date_alarm_dropdown),
+                sheet_row("알람", date_alarm_menu),
                 date_alarm_direct_row,
                 event_summary_row,
                 sheet_row("메모", memo_field),
@@ -4336,9 +4313,6 @@ async def main(page: ft.Page):
         ft.Container(content=next_work_text, alignment=ft.Alignment.CENTER, expand=1),
     ], alignment="center", height=26)
 
-    # 긴급연락처 신규 등록 폼 컴포넌트
-    emergency_form_container = ft.Container(padding=ft.Padding.only(top=8), content=ft.Column([ft.Row([ft.Text("긴급연락처", size=16, weight="w600", color=TEXT)]), ft.Divider(height=1), ft.Row([em_name := ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="이름/서비스명", label_style=ft.TextStyle(size=11), width=100, height=38, text_size=13, content_padding=8), em_phone := ft.TextField(border_color=BORDER, border_width=1, focused_border_color=BLUE, cursor_width=1, label="전화번호(숫자만)", label_style=ft.TextStyle(size=11), expand=True, height=38, text_size=13, content_padding=8, keyboard_type=ft.KeyboardType.PHONE), flat_button(content=ft.Text("등록", size=12, weight="w500", color="white"), bgcolor=BLUE_BG, width=60, height=38, style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=4), padding=0), on_click=lambda e: add_emergency_item())], spacing=4), ft.Divider(height=1, color=LINE)]))
-
     contacts_content_host = ft.Container(visible=False)
 
     # 화면 스크롤 가능 구역 및 전체 인터페이스 초기 배치
@@ -4403,24 +4377,18 @@ async def main(page: ft.Page):
     def start_main_swipe(e):
         if current_tab == "긴급연락처":
             start_contacts_swipe(e)
-        elif current_tab == "근무현황":
-            start_driving_swipe(e)
         elif current_tab == "달력":
             start_calendar_swipe(e)
 
     def update_main_swipe(e):
         if current_tab == "긴급연락처":
             update_contacts_swipe(e)
-        elif current_tab == "근무현황":
-            update_driving_swipe(e)
         elif current_tab == "달력":
             update_calendar_swipe(e)
 
     def finish_main_swipe(e):
         if current_tab == "긴급연락처":
             finish_contacts_swipe(e)
-        elif current_tab == "근무현황":
-            finish_driving_swipe(e)
         elif current_tab == "달력":
             finish_calendar_swipe(e)
 
