@@ -50,23 +50,35 @@ internal class WorkWidgetModel(
     /** 앱을 오래 열지 않아 넘겨받은 근무가 바닥났다. */
     val outdated: Boolean = upcoming.isEmpty()
 
-    /** 오늘 날짜의 자료. 근무가 없어도 있고, 앱을 오래 열지 않았으면 없다. */
-    val todayWork: WidgetDay? = days.firstOrNull { it.date == today }
+    private val tomorrow = dateText(now + DAY)
+
+    /**
+     * 회차 위젯이 보여줄 날. 오늘 마지막 회차가 출발하면 내일로 넘어간다.
+     * 첫탕 시간만 아는 노선도 그 뒤로 계속 운행하므로 첫탕 8시간 뒤에 넘어간다.
+     * 앱을 오래 열지 않아 자료가 없으면 null.
+     */
+    val tripDay: WidgetDay? = days.firstOrNull { it.date == today }?.let { day ->
+        if (finishedAt(day) in 1..now) days.firstOrNull { it.date == tomorrow } ?: day else day
+    }
+
+    val tripIsTomorrow: Boolean = tripDay?.date == tomorrow
+
+    private val tripDayName: String = if (tripIsTomorrow) "내일" else "오늘"
 
     /** 아직 출발하지 않은 첫 회차의 자리(0부터). 다 돌았으면 -1. */
-    val nextTrip: Int = todayWork?.trips?.indexOfFirst { it.at > now } ?: -1
+    val nextTrip: Int = tripDay?.trips?.indexOfFirst { it.at > now } ?: -1
 
-    val todayTitle: String
-        get() = todayWork?.let { "오늘 ${shortDate(it.date)} (${it.weekday})" } ?: ""
+    val tripTitle: String
+        get() = tripDay?.let { "$tripDayName ${shortDate(it.date)} (${it.weekday})" } ?: ""
 
     /** 회차 대신 보여줄 안내. 보여줄 회차가 있으면 빈 글자. */
     val tripMessage: String
         get() {
-            val day = todayWork ?: return "눌러서 앱을 열면 회차가 나옵니다"
+            val day = tripDay ?: return "눌러서 앱을 열면 회차가 나옵니다"
             return when {
                 day.trips.isNotEmpty() -> ""
-                day.status.isEmpty() -> "오늘은 입력된 근무가 없습니다"
-                !day.work -> "오늘은 ${day.status}입니다"
+                day.status.isEmpty() -> "${tripDayName}은 입력된 근무가 없습니다"
+                !day.work -> "${tripDayName}은 ${day.status}입니다"
                 else -> "순번을 넣으면 회차 시간이 나옵니다"
             }
         }
@@ -98,16 +110,24 @@ internal class WorkWidgetModel(
             }
         }
 
-    /** 위젯 내용이 바뀌는 다음 시각: 근무 시작, 알람, 오늘 회차, 자정 가운데 가장 빠른 것. */
+    /** 위젯 내용이 바뀌는 다음 시각: 근무 시작, 알람, 회차 출발, 자정 가운데 가장 빠른 것. */
     val nextChangeAt: Long
         get() {
             val midnight = ((now + KST_OFFSET) / DAY + 1) * DAY - KST_OFFSET
-            return (listOfNotNull(next?.startAt, next?.alarmAt, midnight) + todayWork?.trips.orEmpty().map { it.at }).filter { it > now }.min()
+            return (listOfNotNull(next?.startAt, next?.alarmAt, midnight) + tripDay?.let { day -> day.trips.map { it.at } + finishedAt(day) }.orEmpty()).filter { it > now }.min()
         }
 
     companion object {
         private const val DAY = 86_400_000L
         private const val KST_OFFSET = 32_400_000L
+        private const val UNKNOWN_TRIPS_LENGTH = 8 * 3_600_000L
+
+        /** 회차 위젯에서 그날 근무가 끝난 것으로 볼 시각. 회차를 모르면 0. */
+        private fun finishedAt(day: WidgetDay): Long = when (day.trips.size) {
+            0 -> 0
+            1 -> day.trips[0].at + UNKNOWN_TRIPS_LENGTH
+            else -> day.trips.last().at
+        }
 
         fun dateText(millis: Long): String =
             Calendar.getInstance(TimeZone.getTimeZone("GMT+09:00")).run {

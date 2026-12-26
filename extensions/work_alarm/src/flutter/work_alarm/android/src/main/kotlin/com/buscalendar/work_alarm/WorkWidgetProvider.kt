@@ -224,7 +224,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
                 views.setTextColor(id, style.soft)
             }
             val message = model.tripMessage
-            val day = model.todayWork
+            val day = model.tripDay
             val hasTrips = message.isEmpty() && day != null
             // 한 줄로 낮게 줄이면 제목을 빼고 회차만 남긴다. 0이면 아직 모르는 것이다.
             val low = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT) in 1 until 72
@@ -234,7 +234,7 @@ class WorkWidgetProvider : AppWidgetProvider() {
             views.removeAllViews(R.id.trip_widget_trips)
             if (hasTrips) {
                 val color = style.status(parseColor(day!!.color))
-                views.setTextViewText(R.id.trip_widget_date, model.todayTitle)
+                views.setTextViewText(R.id.trip_widget_date, model.tripTitle)
                 views.setTextViewText(R.id.trip_widget_status, day.status)
                 views.setTextColor(R.id.trip_widget_status, color)
                 views.setTextViewText(R.id.trip_widget_order, if (day.order.isEmpty()) "" else "${day.order}번")
@@ -246,7 +246,9 @@ class WorkWidgetProvider : AppWidgetProvider() {
                     // 이미 출발한 회차는 흐리게, 다음 회차는 근무 색으로 보여준다.
                     val gone = trip.at <= System.currentTimeMillis()
                     val next = index == model.nextTrip
-                    item.setTextViewText(R.id.trip_widget_item_name, "${index + 1}회차")
+                    // 낮은 위젯에는 제목이 없으므로 첫 칸에 내일임을 알린다.
+                    val name = if (low && index == 0 && model.tripIsTomorrow) "내일" else "${index + 1}회차"
+                    item.setTextViewText(R.id.trip_widget_item_name, name)
                     item.setTextViewText(R.id.trip_widget_item_time, trip.time)
                     item.setTextColor(
                         R.id.trip_widget_item_name, if (next) color else if (gone) faded(style.soft) else style.soft)

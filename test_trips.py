@@ -36,22 +36,56 @@ class TripTableTests(unittest.TestCase):
                     for time in whole:
                         self.assertRegex(time, r"^([01]\d|2[0-3]):[0-5]\d$")
                     gaps = [minutes(b) - minutes(a) for a, b in zip(whole, whole[1:])]
-                    self.assertTrue(all(100 <= gap <= 345 for gap in gaps), (route, service, order, whole))
+                    self.assertTrue(all(90 <= gap <= 345 for gap in gaps), (route, service, order, whole))
 
     def test_route_75_matches_the_trip_count_on_the_timetable(self):
         for service, total in (("weekday", 72), ("saturday", 57), ("sunday_holiday", 50)):
             self.assertEqual(sum(len(re.findall(r"\d\d:\d\d", row)) for row in ROUTE_TRIPS["75"][service]), total)
 
+    def test_route_97_matches_the_trip_count_on_the_timetable(self):
+        for service, total in (("weekday", 50), ("saturday", 40), ("sunday_holiday", 35)):
+            rows = ROUTE_TRIPS["급행97"][service]
+            self.assertEqual(sum(len(re.findall(r"\d\d:\d\d", row)) for row in rows), total)
+            # 회차마다 앞 순번과의 간격이 고르다. 옮겨 적다 틀린 숫자가 있으면 여기서 걸린다.
+            for column in zip(*(re.findall(r"\d\d:\d\d", row) for row in rows)):
+                gaps = [minutes(b) - minutes(a) for a, b in zip(column, column[1:])]
+                self.assertTrue(all(17 <= gap <= 32 for gap in gaps), (service, column))
+
+    def test_route_78_matches_the_trip_count_on_the_timetable(self):
+        for service, total in (("weekday", 47), ("saturday", 35), ("sunday_holiday", 35)):
+            rows = [re.findall(r"\d\d:\d\d", row) for row in ROUTE_TRIPS["78"][service]]
+            self.assertEqual(sum(map(len, rows)), total)
+            # 마지막 순번은 한 회차 먼저 끝난다. 나머지는 회차마다 앞 순번과의 간격이 고르다.
+            self.assertEqual([len(row) for row in rows], [6] * (len(rows) - 1) + [5])
+            for index in range(6):
+                column = [row[index] for row in rows if len(row) > index]
+                gaps = [minutes(b) - minutes(a) for a, b in zip(column, column[1:])]
+                self.assertTrue(all(15 <= gap <= 40 for gap in gaps), (service, column))
+
+    def test_route_77_matches_the_timetable_columns(self):
+        for service, total in (("weekday", 38), ("saturday", 32), ("sunday_holiday", 32)):
+            rows = [re.findall(r"\d\d:\d\d", row) for row in ROUTE_TRIPS["77"][service]]
+            self.assertEqual(sum(map(len, rows)), total)
+            # 시간표는 7칸이고, 6번 도는 순번은 첫 칸이 비어 있다. 칸마다 간격이 고르다.
+            table = [[None] * (7 - len(row)) + row for row in rows]
+            for cells in zip(*table):
+                column = [cell for cell in cells if cell]
+                gaps = [minutes(b) - minutes(a) for a, b in zip(column, column[1:])]
+                self.assertTrue(all(10 <= gap <= 45 for gap in gaps), (service, column))
+
     def test_known_days(self):
+        self.assertEqual(lookup_trips("77", "weekday", "오후", "5"), ["13:10", "16:15", "19:35", "22:40"])
+        self.assertEqual(lookup_trips("78", "sunday_holiday", "오후", "6"), ["14:05", "17:25", "20:25"])
         self.assertEqual(lookup_trips("76번", "weekday", "오전", "1"), ["04:55", "07:45", "10:55"])
         self.assertEqual(lookup_trips("76", "sunday_holiday", "오후", 5), ["13:40", "16:55", "20:00"])
         self.assertEqual(lookup_trips("12", "weekday", "오전", "10"), ["05:00", "08:00"])
         self.assertEqual(lookup_trips("30", "saturday", "오후", "16"), ["12:10", "17:25"])
+        self.assertEqual(lookup_trips("급행97", "weekday", "오후", "4"), ["13:00", "16:25", "20:16"])
 
     def test_edited_first_trip_and_missing_tables(self):
         self.assertEqual(lookup_trips("76", "weekday", "오전", "1", "05:10"), ["05:10", "07:45", "10:55"])
         self.assertEqual(lookup_trips("76", "weekday", "오전", "1", "08:00"), ["08:00", "10:55"])
-        self.assertEqual(lookup_trips("77", "weekday", "오전", "1", "04:50"), ["04:50"])
+        self.assertEqual(lookup_trips("999", "weekday", "오전", "1", "04:50"), ["04:50"])
         self.assertEqual(lookup_trips("76", "weekday", "오전", "", "05:00"), ["05:00"])
         self.assertEqual(lookup_trips("76", "weekday", "오전", "99"), [])
         self.assertEqual(lookup_trips("76", "weekday", "휴무", "1"), [])

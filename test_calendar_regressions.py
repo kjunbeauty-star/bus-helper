@@ -214,5 +214,30 @@ class CalendarRegressionTests(unittest.TestCase):
         self.assertTrue(layers.lstrip().startswith("alarm_settings_popup_layer"))
 
 
+class TimeFieldTests(unittest.TestCase):
+    """시간 칸을 누르고, 치고, 떠날 때의 함수를 그대로 실행한다."""
+
+    def setUp(self):
+        names = {"select_all_time", "format_time_input", "show_time_colon"}
+        tree = ast.parse(Path("main.py").read_text(encoding="utf-8"))
+        nodes = [node for node in tree.body if getattr(node, "name", "") in names]
+        self.assertEqual(len(nodes), len(names))
+        self.scope = {"ft": NS(TextSelection=lambda base_offset, extent_offset: (base_offset, extent_offset))}
+        exec(compile(ast.Module(nodes, []), "main.py", "exec"), self.scope)
+
+    def run_on(self, name, value):
+        control = NS(value=value, selection=None, update=lambda: None)
+        self.scope[name](NS(control=control))
+        return control.value, control.selection
+
+    def test_tap_type_and_leave(self):
+        self.assertEqual(self.run_on("select_all_time", "05:30"), ("0530", (0, 4)))
+        self.assertEqual(self.run_on("select_all_time", ""), ("", None))
+        self.assertEqual(self.run_on("format_time_input", "051"), ("051", None))
+        self.assertEqual(self.run_on("format_time_input", "0510"), ("05:10", (5, 5)))
+        self.assertEqual(self.run_on("format_time_input", "05:1"), ("051", None))
+        self.assertEqual(self.run_on("show_time_colon", "0530")[0], "05:30")
+        self.assertEqual(self.run_on("show_time_colon", "05")[0], "05")
+
 if __name__ == "__main__":
     unittest.main()

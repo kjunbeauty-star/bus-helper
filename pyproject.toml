@@ -1,7 +1,7 @@
 [tool.flet]
 product = "버스캘린더"
 artifact = "BusCalendar_MJSE_V2"
-build_number = 50
+build_number = 51
 dev_packages = { work-alarm = "extensions/work_alarm" }
 
 # APK에 넣지 않을 파일. 이름이 정확히 일치해야 하며 *.py 같은 묶음 표기는 지원되지 않는다.
@@ -58,6 +58,11 @@ exclude = [
     "30번전체시간표_토요일.png",
     "30번전체시간표_평일.png",
     "75번전체시간표.png",
+    "77번일요일공휴일시간표.png",
+    "77번토요일시간표.png",
+    "77번평일시간표.png",
+    "78번전체시간표.png",
+    "97번전체시간표.png",
     "76번평일전체시간표.png",
     "76번평일전체시간표.xlsx",
     "~$76번평일전체시간표.xlsx",

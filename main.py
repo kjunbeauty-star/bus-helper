@@ -226,13 +226,27 @@ WIDGET_STATUS_COLORS = {
 OFF_STATUSES = {"휴무", "월차", "연차", "휴가", "병가"}
 WORK_STATUSES = {"오전", "오후", "전일", "근무", "교육", "조퇴", "대체근무"}
 
-POPUP_HEIGHT, SHEET_ROW_HEIGHT = 382, 36  # 날짜 창의 높이와 창 안 한 줄의 높이
+POPUP_HEIGHT, SHEET_ROW_HEIGHT = 340, 36  # 날짜 창의 높이와 창 안 한 줄의 높이
 SOFT_BUTTON = SOFT_BG  # 취소·닫기 같은 보조 버튼 바탕
 
 def flat_button(*args, **kwargs):
     """그림자 없는 납작한 버튼. 앱의 모든 버튼이 이 모양을 쓴다."""
     kwargs.setdefault("elevation", 0)
     return ft.ElevatedButton(*args, **kwargs)
+
+def form_buttons(on_save, on_close, on_delete=None, delete_label="삭제"):
+    """입력 창 맨 아래의 단추 한 줄. 잘못 누르지 않게 삭제는 왼쪽, 저장은 오른쪽 끝에 둔다."""
+    def button(label, color, bgcolor, on_click):
+        return flat_button(
+            content=ft.Text(label, size=14, weight="w500", color=color, no_wrap=True),
+            bgcolor=bgcolor, expand=1, height=40, on_click=on_click,
+            style=ft.ButtonStyle(shape=ft.RoundedRectangleBorder(radius=6), padding=0),
+        )
+    return ft.Row([
+        *([button(delete_label, RED, SOFT_BG, on_delete)] if on_delete else []),
+        button("닫기", TEXT, SOFT_BG, on_close),
+        button("저장", "white", BLUE_BG, on_save),
+    ], spacing=8)
 
 def sheet_row(title, *controls, **kwargs):
     """날짜 창과 알람 설정 창의 한 줄. 이름은 왼쪽 끝, 값은 오른쪽 끝에 맞추고 아래에 옅은 선을 긋는다."""
@@ -245,7 +259,9 @@ def sheet_row(title, *controls, **kwargs):
 
 def select_all_time(e):
     """시간 칸을 누르면 콜론을 빼고 숫자 전체를 선택해, 숫자만 치면 바로 바뀌게 한다."""
-    e.control.value = (e.control.value or "").replace(":", "")
+    if not e.control.value:
+        return  # 빈 칸의 커서를 늦게 옮기면 빨리 친 숫자의 순서가 섞인다.
+    e.control.value = e.control.value.replace(":", "")
     e.control.selection = ft.TextSelection(base_offset=0, extent_offset=len(e.control.value))
     e.control.update()
 
@@ -3308,14 +3324,7 @@ async def main(page: ft.Page):
             ft.Row([ft.Text(title, size=16, weight="w600", color=TEXT)], alignment="center"),
             ft.Column(rows, spacing=0, tight=True, horizontal_alignment="stretch"),
             ft.Container(height=4),
-            ft.Row([ft.Container(
-                content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor=BLUE_BG,
-                alignment=ft.Alignment.CENTER, width=145, height=36, border_radius=6, on_click=on_save,
-            )], alignment="center"),
-            ft.Row([
-                ft.TextButton(delete_label, on_click=on_delete, style=ft.ButtonStyle(color=RED)) if on_delete else ft.Container(),
-                ft.TextButton("닫기", on_click=lambda e: page.pop_dialog()),
-            ], alignment="spaceBetween"),
+            form_buttons(on_save, lambda e: page.pop_dialog(), on_delete, delete_label),
         ], spacing=8, tight=True, scroll=ft.ScrollMode.AUTO))
         page.show_dialog(info_dialog)
 
@@ -3323,7 +3332,7 @@ async def main(page: ft.Page):
         """메모를 큰 칸에 적는 창. 저장하면 그날 근무와 함께 저장된다."""
         memo_input = ft.TextField(
             value=memo_field.value, hint_text="메모를 적어 주세요", hint_style=ft.TextStyle(size=14, color=TEXT_FAINT),
-            multiline=True, min_lines=6, max_lines=6, text_size=15, color=TEXT, autofocus=True, cursor_width=1,
+            multiline=True, min_lines=4, max_lines=4, text_size=15, color=TEXT, autofocus=True, cursor_width=1,
             border_color=BORDER, border_width=1, focused_border_color=BLUE, border_radius=8,
             content_padding=ft.Padding.all(12),
         )
@@ -3335,7 +3344,7 @@ async def main(page: ft.Page):
 
         show_form(
             f"{current['selected_date']} 메모", [memo_input], lambda e: save(memo_input.value or ""),
-            (lambda e: save("")) if memo_field.value else None, "메모 지우기")
+            (lambda e: save("")) if memo_field.value else None, "지우기")
 
     def sync_trip_days(key):
         """계속 적용하는 시간이 바뀌면 오늘부터 저장된 같은 근무의 첫탕도 맞춘다. 날짜만 따로 고친 날은 그대로 둔다."""
@@ -3466,7 +3475,7 @@ async def main(page: ft.Page):
                 content=ft.Column([choice_text, error_text], spacing=2, tight=True),
                 padding=ft.Padding.only(left=8, right=8, top=6),
             ),
-        ], save, undo if only_today or key in TRIP_TIMES else None, "원래 시간으로")
+        ], save, undo if only_today or key in TRIP_TIMES else None, "원래대로")
 
     def driver_picker_row(name_field, phone_field):
         def pick_driver(contact):
@@ -4138,8 +4147,8 @@ async def main(page: ft.Page):
               if any(event.get("google") for event in selected_events()) else []),
             *([ft.Text(message, size=12, color=GREEN)] if message else []),
             ft.Row([
-                event_button("일정 추가", BLUE_BG, lambda e: open_event_form()),
                 event_button("닫기", SOFT_BUTTON, close_event_popup),
+                event_button("일정 추가", BLUE_BG, lambda e: open_event_form()),
             ], spacing=8),
         ])
 
@@ -4247,11 +4256,7 @@ async def main(page: ft.Page):
             until_row,
             memo_input,
             error_text,
-            ft.Row([
-                event_button("저장", BLUE_BG, save),
-                *([event_button("삭제", RED_BG, lambda e: ask_delete_event(event))] if event else []),
-                event_button("취소", SOFT_BUTTON, lambda e: open_event_popup()),
-            ], spacing=8),
+            form_buttons(save, lambda e: open_event_popup(), (lambda e: ask_delete_event(event)) if event else None),
             # 키보드가 열려도 메모와 저장 버튼까지 올릴 수 있는 여백.
             ft.Container(height=180),
         ], height=430)
@@ -4301,8 +4306,11 @@ async def main(page: ft.Page):
                 sheet_row("메모", memo_summary_text, on_click=lambda e: open_memo_editor()),
             ], spacing=0, tight=True, horizontal_alignment="stretch"),
             ft.Container(height=4),
-            ft.Row([ft.Container(content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor=BLUE_BG, alignment=ft.Alignment(0, 0), width=145, height=36, border_radius=6, on_click=lambda e: select_status_and_save("저장"))], alignment="center"), ft.Divider(height=1, color="transparent"),
-            ft.Row([ft.TextButton("선택취소(삭제)", on_click=lambda e: select_status_and_save("선택취소"), style=ft.ButtonStyle(color=RED)), ft.TextButton("닫기", on_click=lambda e: setattr(popup_layer, "visible", False) or page.update())], alignment="spaceBetween"),
+            form_buttons(
+                lambda e: select_status_and_save("저장"),
+                lambda e: setattr(popup_layer, "visible", False) or page.update(),
+                lambda e: select_status_and_save("선택취소"),
+            ),
             # 알람 시간을 넣는 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
             # 키보드 위까지 올릴 수 있는 스크롤 여백.
             ft.Container(height=180),
