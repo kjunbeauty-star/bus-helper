@@ -7,8 +7,8 @@ from alarm_logic import add_trip_alarms, build_desired_alarms, build_reconcile_p
 from alarm_models import TRIP_SHIFT, AlarmSettings
 from data_utils import normalize_schedules
 from route_schedule import (
-    ROUTE_SCHEDULES, ROUTE_TRIPS, lookup_schedule, lookup_trips, normalize_trip_times, refresh_company_times, trip_key,
-    valid_trips,
+    ROUTE_SCHEDULES, ROUTE_TRIPS, lookup_schedule, lookup_trips, normalize_trip_times, refresh_company_times, service_or_day,
+    trip_key, valid_trips,
 )
 from widget_utils import build_widget_data
 
@@ -81,6 +81,12 @@ class ChangedTripTests(unittest.TestCase):
         self.assertIsNone(lookup_schedule("900", "weekday", "오후", "3", custom))
         self.assertEqual(trip_key("", "weekday", "오후", "2"), "")
         self.assertEqual(trip_key("900", "weekday", "휴무", "2"), "")
+
+    def test_own_route_uses_the_day_of_the_week(self):
+        self.assertEqual([service_or_day("900", day) for day in ("weekday", "saturday", "sunday")],
+                         ["weekday", "saturday", "sunday_holiday"])
+        self.assertEqual(service_or_day("900", "sunday", "weekday"), "sunday_holiday")
+        self.assertEqual(service_or_day("76", "weekday"), "weekday")
 
     def test_saved_days_follow_changed_times(self):
         day = dict(route_number="76", service_type="weekday", status="오전", order_no="3", start_time="05:50")

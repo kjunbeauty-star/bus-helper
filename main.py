@@ -35,7 +35,7 @@ from route_models import (
 from route_schedule import (
     APP_NAME, APP_NOTICE, DEPOT_ROUTES, SERVICE_SATURDAY, SERVICE_SUNDAY_HOLIDAY, SERVICE_WEEKDAY,
     company_fleet_count, default_service_for_day_type, lookup_schedule, lookup_trips, normalize_trip_times,
-    refresh_company_times, service_for_date, trip_key, valid_trips, MAX_TRIPS,
+    move_first_trip, refresh_company_times, service_or_day, trip_key, valid_trips, MAX_TRIPS,
 )
 
 from event_utils import (
@@ -242,6 +242,26 @@ def sheet_row(title, *controls, **kwargs):
         height=SHEET_ROW_HEIGHT, padding=ft.Padding.symmetric(horizontal=8),
         border=ft.Border(bottom=ft.BorderSide(1, LINE)), **kwargs,
     )
+
+def select_all_time(e):
+    """시간 칸을 누르면 콜론을 빼고 숫자 전체를 선택해, 숫자만 치면 바로 바뀌게 한다."""
+    e.control.value = (e.control.value or "").replace(":", "")
+    e.control.selection = ft.TextSelection(base_offset=0, extent_offset=len(e.control.value))
+    e.control.update()
+
+def format_time_input(e):
+    """숫자 4개를 치면 콜론을 넣고 커서를 맨 끝에 둔다. 치는 도중에 커서를 옮기면 빠른 입력이 섞이므로 두지 않는다."""
+    digits = "".join(ch for ch in (e.control.value or "") if ch.isdigit())[:4]
+    e.control.value = f"{digits[:2]}:{digits[2:]}" if len(digits) == 4 else digits
+    if len(digits) == 4:
+        e.control.selection = ft.TextSelection(base_offset=5, extent_offset=5)
+
+def show_time_colon(e):
+    """고치지 않고 칸을 떠나면 다시 05:30처럼 보여준다."""
+    digits = e.control.value or ""
+    if len(digits) == 4 and digits.isdigit():
+        e.control.value = f"{digits[:2]}:{digits[2:]}"
+        e.control.update()
 
 def sheet_link(text, on_click, **kwargs):
     """줄 오른쪽 끝에서 눌러 바꾸는 파란 글자."""
@@ -991,10 +1011,6 @@ async def main(page: ft.Page):
         if key == "enabled" and not value:
             await stop_alarm_now()
 
-    def edit_alarm_time(e):
-        e.control.value = (e.control.value or "").replace(":", "")
-        e.control.update()
-
     async def update_alarm_time(key, control):
         candidate = control.value or ""
         if candidate == alarm_settings_state[key]:
@@ -1090,7 +1106,7 @@ async def main(page: ft.Page):
             text_size=15, keyboard_type=ft.KeyboardType.NUMBER,
             input_filter=ft.InputFilter(regex_string=r"[0-9]", allow=True), max_length=4,
             counter="",
-            on_focus=edit_alarm_time,
+            on_focus=select_all_time, on_click=select_all_time,
             on_blur=lambda e: page.run_task(update_alarm_time, key, e.control),
             on_submit=lambda e: page.run_task(update_alarm_time, key, e.control),
         )
@@ -1133,7 +1149,6 @@ async def main(page: ft.Page):
 
     def open_alarm_settings_popup(e=None):
         refresh_alarm_controls()
-        trip_word = "첫탕" if IS_GENERAL else "회차마다"
         alarm_settings_popup_layer.content = make_full_width_sheet(
             ft.Column([
                 ft.Text("알람 설정", size=16, weight="w600", color=TEXT),
@@ -1141,8 +1156,8 @@ async def main(page: ft.Page):
                     sheet_row("근무 알람 사용", alarm_master_switch),
                     sheet_row("오전근무", ft.Row([alarm_morning_time, alarm_morning_switch], spacing=8, tight=True)),
                     sheet_row("오후근무", ft.Row([alarm_afternoon_time, alarm_afternoon_switch], spacing=8, tight=True)),
-                    sheet_row(f"{trip_word} 출발 10분 전", trip_10_switch),
-                    sheet_row(f"{trip_word} 출발 5분 전", trip_5_switch),
+                    sheet_row("회차마다 출발 10분 전", trip_10_switch),
+                    sheet_row("회차마다 출발 5분 전", trip_5_switch),
                     ft.Container(
                         content=ft.Text("출발 알람은 잠깐 울리고 저절로 꺼집니다.", size=11, color=TEXT_SOFT),
                         padding=ft.Padding.symmetric(horizontal=8, vertical=6),
@@ -1381,7 +1396,7 @@ async def main(page: ft.Page):
             info["route_number"] = replacement["route_number"]
             day_type = day_type_for_date(date_key, lambda key: bool(get_holiday_name(key)))
             order = str(info.get("order_no", "") or "")
-            service_type = service_for_date(replacement["route_number"], day_type, "")
+            service_type = service_or_day(replacement["route_number"], day_type, "")
             maximum = company_fleet_count(replacement["route_number"], service_type) or fleet_count(replacement, day_type)
             if order and (not order.isdigit() or int(order) > maximum):
                 info["order_no"] = ""
@@ -1589,14 +1604,23 @@ async def main(page: ft.Page):
             if not routes_state["default_route_id"]:
                 routes_state["default_route_id"] = draft["id"]
         else:
+            # 내 시간표의 첫탕을 새로 바꾸면 전에 계속 적용한 회차 시간도 새 첫탕을 따른다.
+            before = routes_state["routes"][existing_index]
+            for day in DAY_TYPES:
+                for status, shift in (("오전", "morning"), ("오후", "afternoon")):
+                    for order, first in draft["first_trip_times"][day][shift].items():
+                        key = trip_key(draft["route_number"], service_or_day(draft["route_number"], day), status, order)
+                        if key in TRIP_TIMES and first != before["first_trip_times"][day][shift].get(order, ""):
+                            TRIP_TIMES[key] = move_first_trip(TRIP_TIMES[key], first)
             routes_state["routes"][existing_index] = draft
+            page.run_task(save_trip_times)
         for date_key, info in USER_SCHEDULES.items():
             if info.get("route_id") != draft["id"] or info.get("start_time_override") is True:
                 continue
             day_type = day_type_for_date(date_key, lambda key: bool(get_holiday_name(key)))
             info["route_number"] = draft["route_number"]
             status, order = info.get("status", ""), info.get("order_no", "")
-            service_type = service_for_date(draft["route_number"], day_type, info.get("service_type", ""))
+            service_type = service_or_day(draft["route_number"], day_type, info.get("service_type", ""))
             changed = TRIP_TIMES.get(trip_key(draft["route_number"], service_type, status, order))
             info["start_time"] = changed[0] if changed else first_trip_time(draft, day_type, status, order)
         sync_input_route_from_default()
@@ -2822,7 +2846,7 @@ async def main(page: ft.Page):
 
     def resolve_company_or_user_schedule(route, day_type, status, order_no):
         route_number = route.get("route_number", "") if route else date_route_state["route_number"]
-        service_type = service_for_date(
+        service_type = service_or_day(
             route_number, day_type, date_route_state.get("service_type", "")
         )
         company_item = lookup_schedule(route_number, service_type, status, order_no, TRIP_TIMES)
@@ -2835,7 +2859,7 @@ async def main(page: ft.Page):
 
     def selected_route_fleet_count(route, day_type):
         route_number = route.get("route_number", "") if route else date_route_state["route_number"]
-        service_type = service_for_date(
+        service_type = service_or_day(
             route_number, day_type, date_route_state.get("service_type", "")
         )
         company_count = company_fleet_count(route_number, service_type)
@@ -3009,16 +3033,8 @@ async def main(page: ft.Page):
         ], spacing=8, tight=True, horizontal_alignment="stretch"))
         route_settings_popup_layer.visible = True
         page.update()
-    memo_field = ft.TextField(border=ft.InputBorder.NONE, text_align="right",
-        cursor_width=1,
-        expand=True,
-        hint_text="눌러서 입력",
-        hint_style=ft.TextStyle(size=13, color=TEXT_FAINT),
-        height=SHEET_ROW_HEIGHT,
-        text_size=13,
-        dense=True,
-        content_padding=ft.Padding.symmetric(vertical=8),
-    )
+    memo_field = SimpleNamespace(value="")  # 메모는 줄을 누르면 뜨는 큰 창(open_memo_editor)에서 고친다.
+    memo_summary_text = ft.Text("", size=13, expand=True, text_align="right", no_wrap=True, overflow=ft.TextOverflow.ELLIPSIS)
     order_value_state = {"value": ""}
     date_alarm_state = {"mode": "", "offset": 0, "time": ""}
     date_alarm_display_state = {"selected": False}
@@ -3054,8 +3070,7 @@ async def main(page: ft.Page):
         return f"{hour:02d}:{minute:02d}"
 
     def update_direct_alarm_input(e):
-        digits = "".join(ch for ch in (e.control.value or "") if ch.isdigit())[:4]
-        e.control.value = f"{digits[:2]}:{digits[2:]}" if len(digits) == 4 else digits
+        format_time_input(e)
         update_date_alarm_ui()
 
     def update_date_alarm_ui(e=None):
@@ -3111,7 +3126,8 @@ async def main(page: ft.Page):
         hint_style=ft.TextStyle(size=13, color=TEXT_FAINT),
         content_padding=ft.Padding.symmetric(vertical=8),
         keyboard_type=ft.KeyboardType.NUMBER, visible=False,
-        on_change=update_direct_alarm_input,
+        on_change=update_direct_alarm_input, on_focus=select_all_time, on_click=select_all_time,
+        on_blur=show_time_colon,
     )
     date_alarm_direct_row = sheet_row("알람 시간", date_alarm_direct_time, visible=False)
 
@@ -3303,6 +3319,24 @@ async def main(page: ft.Page):
         ], spacing=8, tight=True, scroll=ft.ScrollMode.AUTO))
         page.show_dialog(info_dialog)
 
+    def open_memo_editor():
+        """메모를 큰 칸에 적는 창. 저장하면 그날 근무와 함께 저장된다."""
+        memo_input = ft.TextField(
+            value=memo_field.value, hint_text="메모를 적어 주세요", hint_style=ft.TextStyle(size=14, color=TEXT_FAINT),
+            multiline=True, min_lines=6, max_lines=6, text_size=15, color=TEXT, autofocus=True, cursor_width=1,
+            border_color=BORDER, border_width=1, focused_border_color=BLUE, border_radius=8,
+            content_padding=ft.Padding.all(12),
+        )
+
+        def save(value):
+            page.pop_dialog()
+            memo_field.value = value
+            select_status_and_save("저장")
+
+        show_form(
+            f"{current['selected_date']} 메모", [memo_input], lambda e: save(memo_input.value or ""),
+            (lambda e: save("")) if memo_field.value else None, "메모 지우기")
+
     def sync_trip_days(key):
         """계속 적용하는 시간이 바뀌면 오늘부터 저장된 같은 근무의 첫탕도 맞춘다. 날짜만 따로 고친 날은 그대로 둔다."""
         today_key = datetime.now(KST).strftime("%Y-%m-%d")
@@ -3331,14 +3365,14 @@ async def main(page: ft.Page):
         fields = []
         rows, error_text = ft.Column(spacing=0, tight=True, horizontal_alignment="stretch"), ft.Text("", size=12, color=RED)
 
-        def clean_time(e):
-            digits = "".join(ch for ch in (e.control.value or "") if ch.isdigit())[:4]
-            e.control.value = f"{digits[:2]}:{digits[2:]}" if len(digits) == 4 else digits
+        def type_time(e):
+            format_time_input(e)
             page.update()
 
         def add_trip(value=""):
             field = form_field(value, "예: 0530", ft.KeyboardType.NUMBER)
-            field.on_change = clean_time
+            field.on_change, field.on_blur = type_time, show_time_colon
+            field.on_focus = field.on_click = select_all_time
             fields.append(field)
             rows.controls.append(sheet_row(f"{len(fields)}회차", field))
             add_row.visible = len(fields) < MAX_TRIPS
@@ -3370,7 +3404,9 @@ async def main(page: ft.Page):
                 icon.color = BLUE if picked else TEXT_FAINT
             day_name = {SERVICE_WEEKDAY: "평일", SERVICE_SATURDAY: "토요일", SERVICE_SUNDAY_HOLIDAY: "일요일(공휴일)"}.get(service, "")
             choice_text.value = (
-                "노선과 순번을 고르면 계속 적용할 수 있습니다." if not key
+                "계속 적용은 오전·오후 근무에서만 됩니다." if status not in ("오전", "오후")
+                else "설정의 내 시간표에 노선을 넣고 순번을 고르면 계속 적용할 수 있습니다." if IS_GENERAL and not key
+                else "노선과 순번을 고르면 계속 적용할 수 있습니다." if not key
                 else f"{route_number}번 {day_name} {status} {order}번 근무에 오늘부터 계속 적용합니다." if choice["always"]
                 else f"{current['selected_date']} 하루만 바꿉니다."
             )
@@ -3548,7 +3584,7 @@ async def main(page: ft.Page):
             route = default_route(routes_state)
         if route is None:
             return "", ""
-        return route["route_number"], service_for_date(
+        return route["route_number"], service_or_day(
             route["route_number"], day_type_for_date(date_key, lambda key: bool(get_holiday_name(key))),
             day_info.get("service_type", ""),
         )
@@ -3740,7 +3776,7 @@ async def main(page: ft.Page):
                 lunar_marker = get_lunar_marker(cell_date.year, cell_date.month, day)
                 day_number_color = RED if (weekday == 6 or holiday_name) else (BLUE if weekday == 5 else TEXT)
                 has_date_alarm = day_info.get("alarm_mode", "") in ("relative", "direct")
-                memo_text = DATE_MEMOS.get(date_key, "")
+                memo_text = " ".join(DATE_MEMOS.get(date_key, "").split())  # 여러 줄 메모도 한 줄로
                 memo_width = max(1, ((page.width or 400) - 8) / 7 - 6)
                 # 날짜마다 크기가 달라 보이지 않도록 길이와 상관없이 한글 여섯 자쯤 들어가는 한 크기로 쓴다.
                 memo_size = min(8, max(6.5, memo_width / 6.4), line_heights[3] / 1.6)
@@ -3940,6 +3976,8 @@ async def main(page: ft.Page):
         order_display_box.content.color = BLUE if current_order else TEXT_FAINT
         set_time_controls(current_time)
         memo_field.value = DATE_MEMOS.get(date_key, "")
+        memo_summary_text.value = " ".join(memo_field.value.split()) or "눌러서 입력"
+        memo_summary_text.color = TEXT if memo_field.value else TEXT_FAINT
         refresh_event_summary()
         alarm_mode = day_info.get("alarm_mode", "")
         if alarm_mode == "relative":
@@ -4158,7 +4196,8 @@ async def main(page: ft.Page):
         }
         title_field = field("제목", source["title"], autofocus=event is None)
         date_field = field("날짜 (8자리)", source["date"].replace("-", ""), number=True, expand=1)
-        time_field = field("시간 (비우면 종일)", source["time"].replace(":", ""), number=True, expand=1, hint_text="예: 1430")
+        time_field = field("시간 (비우면 종일)", source["time"].replace(":", ""), number=True, expand=1, hint_text="예: 1430",
+                           on_focus=select_all_time, on_click=select_all_time)
         until_field = field("끝나는 날 (비우면 계속)", source["until"].replace("-", ""), number=True, expand=1)
         until_row = ft.Row([until_field], spacing=0)
         memo_input = field("메모", source["memo"])
@@ -4259,12 +4298,12 @@ async def main(page: ft.Page):
                 sheet_row("알람", date_alarm_menu),
                 date_alarm_direct_row,
                 event_summary_row,
-                sheet_row("메모", memo_field),
+                sheet_row("메모", memo_summary_text, on_click=lambda e: open_memo_editor()),
             ], spacing=0, tight=True, horizontal_alignment="stretch"),
             ft.Container(height=4),
             ft.Row([ft.Container(content=ft.Text("저장", size=14, weight="w500", color="white"), bgcolor=BLUE_BG, alignment=ft.Alignment(0, 0), width=145, height=36, border_radius=6, on_click=lambda e: select_status_and_save("저장"))], alignment="center"), ft.Divider(height=1, color="transparent"),
             ft.Row([ft.TextButton("선택취소(삭제)", on_click=lambda e: select_status_and_save("선택취소"), style=ft.ButtonStyle(color=RED)), ft.TextButton("닫기", on_click=lambda e: setattr(popup_layer, "visible", False) or page.update())], alignment="spaceBetween"),
-            # 메모 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
+            # 알람 시간을 넣는 키보드가 열린 상태에서도 입력 내용과 저장 버튼을
             # 키보드 위까지 올릴 수 있는 스크롤 여백.
             ft.Container(height=180),
         ], spacing=4, tight=True, scroll=ft.ScrollMode.AUTO, height=POPUP_HEIGHT)

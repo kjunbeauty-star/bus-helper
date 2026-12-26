@@ -3077,6 +3077,11 @@ def service_for_date(route_number: Any, day_type: str, saved_service: str = "") 
     return default if default in services else ""
 
 
+def service_or_day(route_number: Any, day_type: str, saved_service: str = "") -> str:
+    """운행 구분. 회사 시간표가 없는 노선(공용에서 직접 등록한 노선)은 요일로 정한다."""
+    return service_for_date(route_number, day_type, saved_service) or default_service_for_day_type(day_type)
+
+
 def company_fleet_count(route_number: Any, service_type: str) -> int:
     try:
         return int(ROUTE_SCHEDULES[normalize_route_number(route_number)][service_type]["fleet_count"])
@@ -3093,6 +3098,11 @@ def trip_key(route_number: Any, service_type: str, status: str, order_no: Any) -
     if not route or not service_type or status not in STATUS_TO_SHIFT or not order.isdigit():
         return ""
     return f"{route}|{service_type}|{status}|{int(order)}"
+
+
+def move_first_trip(trips: list[str], first: str) -> list[str]:
+    """첫탕을 바꾼 회차 시간. 새 첫탕보다 이른 회차는 뺀다."""
+    return [first] + [time for time in trips[1:] if time > first]
 
 
 def valid_trips(value: Any) -> list[str]:
@@ -3148,7 +3158,7 @@ def lookup_trips(
         if 1 <= int(order) <= len(orders):
             trips = orders[int(order) - 1].split(" | ")[0 if status == "오전" else 1].split()
     if first_time and first_time != (trips[0] if trips else ""):
-        trips = [first_time] + [time for time in trips[1:] if time > first_time]
+        trips = move_first_trip(trips, first_time)
     return trips
 
 
